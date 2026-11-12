@@ -1,0 +1,216 @@
+import KettikCore
+import KettikTestSupport
+import Foundation
+import Testing
+@testable import KettikUI
+
+@MainActor
+@Suite final class AppModelTests {
+    // Каталог Sandbox удаляется при освобождении объекта. Для каждого теста создаётся свой экземпляр
+    // этого класса, и он держит каталог до конца теста, даже если тест сам к нему не обращается.
+    private var sandboxes: [Sandbox] = []
+
+    /// Модель с поддельным Wine: сборки gptk и crossover, DXVK, готовая бутылка «main».
+    func makeModel() async throws -> (AppModel, Sandbox) {
+        let box = try Sandbox()
+        sandboxes.append(box)
+        try box.addRuntime(.gptk, wineName: "wine64", d3dMetal: true)
+        try box.addRuntime(.crossover)
+        try box.addDXVK()
+        let model = AppModel(manager: box.manager)
+        let created = await model.createBottle(name: "main", runtimeID: "gptk")
+        expectTrue(created)
+        return (model, box)
+    }
+
+    @Test func testStartsEmptyAndFindsRuntimes() throws {
+        let box = try Sandbox()
+        try box.addRuntime(.crossover)
+        let model = AppModel(manager: box.manager)
+        expectEqual(model.runtimes.map(\.id), ["crossover"])
+        expectFalse(model.dxvkAvailable)
+        expectEqual(model.graphicsOptions(for: model.runtimes[0]), [.wined3d], "без DXVK его нельзя предлагать")
+        expectEqual(model.bottles, [])
+        expectEqual(model.profiles, [])
+        expectNil(model.selection)
+    }
+
+    @Test func testCreateBottleReportsErrors() async throws {
+        let (model, _) = try await makeModel()
+        expectEqual(model.bottles.map(\.name), ["main"])
+        expectNil(model.busy)
+        let duplicate = await model.createBottle(name: "main", runtimeID: "gptk")
+        expectFalse(duplicate)
+        expectEqual(model.errorMessage, "Бутылка «main» уже существует")
+        model.errorMessage = nil
+        let badName = await model.createBottle(name: "моя бутылка", runtimeID: "gptk")
+        expectFalse(badName)
+        expectNotNil(model.errorMessage)
+        expectEqual(model.bottles.map(\.name), ["main"])
+    }
+
+    @Test func testAddGameValidatesAndSelects() async throws {
+        let (model, _) = try await makeModel()
+        expectNil(model.addGame(name: "  ", executable: "C:\\g.exe", bottle: "main"))
+        expectNil(model.addGame(name: "Game", executable: "", bottle: "main"))
+        expectNil(model.addGame(name: "Game", executable: "C:\\g.exe", bottle: "none"))
+        expectEqual(model.profiles, [])
+
+        model.errorMessage = nil
+        let game = try unwrap(model.addGame(name: " Game ", executable: "C:\\g.exe", bottle: "main"))
+        expectEqual(game.name, "Game")
+        expectEqual(model.selection, game.id)
+        expectNil(model.errorMessage)
+        expectEqual(model.statusText(for: game.id), "Готово к запуску")
+
+        expectNil(model.addGame(name: "game", executable: "C:\\other.exe", bottle: "main"))
+        expectEqual(model.errorMessage, "Игра с названием «game» уже есть")
+        expectEqual(model.profiles.count, 1)
+    }
+
+    @Test func testUpdatePersistsAndIgnoresEmptyName() async throws {
+        let (model, box) = try await makeModel()
+        var game = try unwrap(model.addGame(name: "Game", executable: "C:\\g.exe", bottle: "main"))
+        game.metalHUD = true
+        game.arguments = ["-windowed"]
+        model.update(game)
+        expectEqual(try ProfileStore(paths: box.paths).find("Game"), game, "изменения должны попасть на диск")
+
+        var unnamed = game
+        unnamed.name = " "
+        model.update(unnamed)
+        expectEqual(model.profile(game.id)?.name, "Game")
+    }
+
+    @Test func testLaunchRecordsResultAndLog() async throws {
+        let (model, _) = try await makeModel()
+        let game = try unwrap(model.addGame(name: "Game", executable: "C:\\g.exe", bottle: "main"))
+        expectEqual(model.logTail(for: game.id), "")
+
+        model.launch(game.id)
+        expectTrue(model.running.contains(game.id))
+        expectEqual(model.statusText(for: game.id), "Запущено")
+        await model.waitForRun(game.id)
+
+        expectFalse(model.running.contains(game.id))
+        let summary = try unwrap(model.lastRun[game.id])
+        expectEqual(summary.exitCode, 0)
+        expectFalse(summary.stoppedByUser)
+        expectEqual(model.statusText(for: game.id), "Завершено без ошибок")
+        expectEqual(model.logTail(for: game.id), "to-stderr\n")
+        expectEqual(model.logFile(for: game.id), summary.logFile)
+    }
+
+    @Test func testFailedExitCodeIsShown() async throws {
+        let (model, _) = try await makeModel()
+        let game = try unwrap(model.addGame(name: "Broken", executable: "fail", bottle: "main"))
+        model.launch(game.id)
+        await model.waitForRun(game.id)
+        expectEqual(model.lastRun[game.id]?.exitCode, 7)
+        expectEqual(model.statusText(for: game.id), "Завершено с кодом 7")
+        expectEqual(model.logTail(for: game.id), "boom\n")
+    }
+
+    @Test func testStopEndsRunningGame() async throws {
+        let (model, box) = try await makeModel()
+        var game = try unwrap(model.addGame(name: "Long", executable: "sleep", bottle: "main"))
+        game.arguments = ["30"]
+        model.update(game)
+
+        let started = Date()
+        model.launch(game.id)
+        model.stop(game.id)
+        await model.waitForRun(game.id)
+
+        expectLess(Date().timeIntervalSince(started), 10)
+        expectEqual(model.lastRun[game.id]?.stoppedByUser, true)
+        expectEqual(model.statusText(for: game.id), "Остановлено")
+        // Остановка завершает и остальные процессы бутылки через wineserver -k.
+        let calls = box.paths.bottleDirectory("main").appendingPathComponent("wineserver.calls")
+        for _ in 0..<50 where !box.read(calls).contains("-k") {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        expectTrue(box.read(calls).contains("-k"))
+    }
+
+    @Test func testCannotDeleteWhileRunning() async throws {
+        let (model, _) = try await makeModel()
+        var game = try unwrap(model.addGame(name: "Long", executable: "sleep", bottle: "main"))
+        game.arguments = ["30"]
+        model.update(game)
+        model.launch(game.id)
+
+        model.deleteGame(game.id)
+        expectEqual(model.errorMessage, "Сначала останови игру")
+        expectEqual(model.profiles.count, 1)
+        model.errorMessage = nil
+        let deleted = await model.deleteBottle("main")
+        expectFalse(deleted)
+        expectEqual(model.bottles.map(\.name), ["main"])
+
+        model.stop(game.id)
+        await model.waitForRun(game.id)
+        model.deleteGame(game.id)
+        expectEqual(model.profiles, [])
+    }
+
+    @Test func testLaunchWithMissingBottleShowsError() async throws {
+        let (model, box) = try await makeModel()
+        let game = try unwrap(model.addGame(name: "Game", executable: "C:\\g.exe", bottle: "main"))
+        try FileManager.default.removeItem(at: box.paths.bottleDirectory("main"))
+        model.reload()
+        expectEqual(model.statusText(for: game.id), "Бутылка «main» не найдена")
+        model.launch(game.id)
+        expectFalse(model.running.contains(game.id))
+        expectEqual(model.errorMessage, "Бутылка «main» не найдена")
+    }
+
+    @Test func testDeleteBottleRemovesItsGames() async throws {
+        let (model, _) = try await makeModel()
+        let second = await model.createBottle(name: "dx", runtimeID: "crossover")
+        expectTrue(second)
+        expectEqual(model.bottle(named: "dx")?.graphics, .dxvk)
+        let kept = try unwrap(model.addGame(name: "Kept", executable: "a.exe", bottle: "dx"))
+        _ = try unwrap(model.addGame(name: "Gone", executable: "b.exe", bottle: "main"))
+
+        let deleted = await model.deleteBottle("main")
+        expectTrue(deleted)
+        expectEqual(model.bottles.map(\.name), ["dx"])
+        expectEqual(model.profiles.map(\.name), ["Kept"])
+        expectEqual(model.selection, kept.id)
+        expectNil(model.busy)
+    }
+}
+
+@Suite struct TextParsingTests {
+    @Test func testKeyValueParse() {
+        expectEqual(KeyValueText.parse("d3dcompiler_47=n,b; xinput1_3 = n\n\nbroken;=x; empty="),
+                       ["d3dcompiler_47": "n,b", "xinput1_3": "n", "empty": ""])
+        expectEqual(KeyValueText.parse(""), [:])
+    }
+
+    @Test func testEnvironmentKeepsSemicolonsInValues() {
+        expectEqual(KeyValueText.parse("WINEPATH=C:\\a;C:\\b\nDXVK_HUD=fps", separators: .newlines),
+                       ["WINEPATH": "C:\\a;C:\\b", "DXVK_HUD": "fps"])
+    }
+
+    @Test func testKeyValueRoundTrip() {
+        let values = ["b": "2", "a": "n,b"]
+        expectEqual(KeyValueText.format(values), "a=n,b; b=2")
+        expectEqual(KeyValueText.parse(KeyValueText.format(values)), values)
+        expectEqual(KeyValueText.parse(KeyValueText.format(values, separator: "\n"), separators: .newlines), values)
+    }
+
+    @Test func testArgumentSplit() {
+        expectEqual(ArgumentText.split("-windowed  -w 1280"), ["-windowed", "-w", "1280"])
+        expectEqual(ArgumentText.split("-game \"My Mod\" C:\\dir\\file.txt"), ["-game", "My Mod", "C:\\dir\\file.txt"])
+        expectEqual(ArgumentText.split("  "), [])
+        expectEqual(ArgumentText.split("-name \"\""), ["-name", ""])
+    }
+
+    @Test func testArgumentRoundTrip() {
+        let arguments = ["-game", "My Mod", "", "C:\\dir\\file.txt"]
+        expectEqual(ArgumentText.join(arguments), "-game \"My Mod\" \"\" C:\\dir\\file.txt")
+        expectEqual(ArgumentText.split(ArgumentText.join(arguments)), arguments)
+    }
+}

@@ -1,0 +1,101 @@
+import Foundation
+import KettikCore
+
+/// Временный каталог с поддельным деревом инструментов: вместо Wine — shell-скрипты.
+/// Это позволяет проверять логику лаунчера быстро и без настоящего Wine.
+public final class Sandbox {
+    public let root: URL
+    public let tools: URL
+    public let paths: AppPaths
+
+    public static let fakeWine = """
+    #!/bin/sh
+    case "$1" in
+      --version) echo "wine-9.9 (Fake Toolkit 1.1)"; exit 0 ;;
+      wineboot)
+        mkdir -p "$WINEPREFIX/drive_c/windows/system32" "$WINEPREFIX/drive_c/windows/syswow64"
+        echo builtin > "$WINEPREFIX/drive_c/windows/system32/d3d11.dll"
+        echo REGEDIT > "$WINEPREFIX/system.reg"
+        echo "init-overrides=$WINEDLLOVERRIDES" >&2
+        exit 0 ;;
+      msiexec)
+        printf '%s\\n' "$*" >> "$(dirname "$WINEPREFIX")/msiexec.calls"
+        case "$*" in *winemono-support.msi*) mkdir -p "$WINEPREFIX/drive_c/windows/Microsoft.NET" ;; esac
+        exit 0 ;;
+      sleep) exec sleep "$2" ;;
+      fail) echo boom >&2; exit 7 ;;
+      linger) (sleep 3 &) ; echo quick; exit 0 ;;
+    esac
+    echo "args:$*"
+    echo "prefix:$WINEPREFIX"
+    echo "overrides:$WINEDLLOVERRIDES"
+    echo "cwd:$(pwd -P)"
+    echo "to-stderr" >&2
+    """
+
+    public static let fakeWineserver = """
+    #!/bin/sh
+    echo "$@" >> "$(dirname "$WINEPREFIX")/wineserver.calls"
+    exit 0
+    """
+
+    public init() throws {
+        root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("kettik-tests-\(UUID().uuidString)").resolvingSymlinksInPath()
+        tools = root.appendingPathComponent("tools")
+        paths = AppPaths(home: root.appendingPathComponent("home"))
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: root) }
+
+    public func write(_ text: String, to url: URL, executable: Bool = false) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        if executable {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+    }
+
+    /// Поддельный Wine, у которого инициализация бутылки зависает.
+    public static let hangingWine = """
+    #!/bin/sh
+    case "$1" in wineboot) exec sleep 60 ;; esac
+    exit 0
+    """
+
+    public func addRuntime(_ kind: RuntimeKind, wineName: String = "wine", d3dMetal: Bool = false,
+                           script: String = Sandbox.fakeWine) throws {
+        let relative = RuntimeLocator.knownRoots.first { $0.0 == kind }!.1
+        let runtimeRoot = tools.appendingPathComponent(relative)
+        try write(script, to: runtimeRoot.appendingPathComponent("bin/\(wineName)"), executable: true)
+        try write(Self.fakeWineserver, to: runtimeRoot.appendingPathComponent("bin/wineserver"), executable: true)
+        if d3dMetal {
+            let plist = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>3.0</string></dict></plist>
+            """
+            try write(plist, to: runtimeRoot.appendingPathComponent(
+                "lib/external/D3DMetal.framework/Versions/A/Resources/Info.plist"))
+        }
+    }
+
+    /// Кладёт в сборку пакет поддержки Wine Mono указанной версии.
+    public func addMono(to kind: RuntimeKind, version: String = "9.0.0") throws {
+        let relative = RuntimeLocator.knownRoots.first { $0.0 == kind }!.1
+        try write("msi", to: tools.appendingPathComponent(relative)
+            .appendingPathComponent("share/wine/mono/wine-mono-\(version)/support/winemono-support.msi"))
+    }
+
+    public func addDXVK(version: String = "dxvk-macOS-async-v1.10.3") throws {
+        let dir = tools.appendingPathComponent("dxvk-macOS/\(version)")
+        try write("dxvk64-d3d11", to: dir.appendingPathComponent("x64/d3d11.dll"))
+        try write("dxvk64-d3d10core", to: dir.appendingPathComponent("x64/d3d10core.dll"))
+        try write("dxvk32-d3d11", to: dir.appendingPathComponent("x32/d3d11.dll"))
+    }
+
+    public var locator: RuntimeLocator { RuntimeLocator(toolsDirectory: tools) }
+    public var manager: BottleManager { BottleManager(paths: paths, locator: locator) }
+
+    public func read(_ url: URL) -> String { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
+}
