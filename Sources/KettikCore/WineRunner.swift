@@ -50,6 +50,7 @@ public struct WineRunner: Sendable {
         fm.createFile(atPath: outFile.path, contents: nil)
         let log = try FileHandle(forWritingTo: plan.logFile)
         let out = try FileHandle(forWritingTo: outFile)
+        if let preamble = plan.preamble { try log.write(contentsOf: Data((preamble + "\n").utf8)) }
         defer {
             try? log.close()
             try? out.close()
@@ -92,6 +93,24 @@ public struct WineRunner: Sendable {
             timedOut: timedOut.withValue { $0 },
             stdout: String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\r\n", with: "\n"),
             logFile: plan.logFile)
+    }
+
+    /// Ждёт, пока сервер Wine бутылки завершится сам (он живёт несколько секунд после последней программы).
+    /// - Returns: `true`, если сервера нет или он завершился за `timeout`; `false`, если он всё ещё работает.
+    public func wineserverExits(runtime: Runtime, prefix: URL, within timeout: TimeInterval) -> Bool {
+        let process = Process()
+        process.executableURL = runtime.wineserver
+        process.arguments = ["--wait"]
+        process.environment = ["WINEPREFIX": prefix.path, "PATH": "/usr/bin:/bin"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return true }
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+        guard process.isRunning else { return true }
+        process.terminate()
+        process.waitUntilExit()
+        return false
     }
 
     /// Выполняет `wineserver` с заданными аргументами для бутылки и ждёт завершения.

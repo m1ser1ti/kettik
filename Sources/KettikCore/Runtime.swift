@@ -72,6 +72,47 @@ public struct Runtime: Equatable, Identifiable, Sendable {
     public var defaultGraphics: GraphicsBackend { supportedGraphics[0] }
 }
 
+/// Какие ускорители синхронизации потоков встроены в сборку. Определяется по самим файлам Wine:
+/// сборка с поддержкой читает переменную `WINEESYNC` или `WINEMSYNC`, и это имя есть в её коде.
+public struct SyncSupport: Equatable, Sendable {
+    public let esync: Bool
+    public let msync: Bool
+
+    public init(esync: Bool, msync: Bool) {
+        self.esync = esync
+        self.msync = msync
+    }
+
+    public static let none = SyncSupport(esync: false, msync: false)
+}
+
+private final class SyncSupportCache: @unchecked Sendable {
+    static let shared = SyncSupportCache()
+    private let lock = NSLock()
+    private var known: [String: SyncSupport] = [:]
+
+    func support(for root: URL) -> SyncSupport {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = known[root.path] { return cached }
+        var esync = false, msync = false
+        for relative in ["bin/wineserver", "lib/wine/x86_64-unix/ntdll.so"] {
+            guard let data = try? Data(contentsOf: root.appendingPathComponent(relative), options: .mappedIfSafe)
+            else { continue }
+            if data.range(of: Data("WINEESYNC".utf8)) != nil { esync = true }
+            if data.range(of: Data("WINEMSYNC".utf8)) != nil { msync = true }
+        }
+        let result = SyncSupport(esync: esync, msync: msync)
+        known[root.path] = result
+        return result
+    }
+}
+
+public extension Runtime {
+    /// Поддержка ESync и MSync этой сборкой. Результат запоминается на время работы программы.
+    var syncSupport: SyncSupport { SyncSupportCache.shared.support(for: root) }
+}
+
 /// Версии составных частей сборки. Название сборки и строка `wine --version` о них не говорят:
 /// Wine в Game Porting Toolkit 3 называет себя «Game Porting Toolkit 1.1».
 public extension Runtime {

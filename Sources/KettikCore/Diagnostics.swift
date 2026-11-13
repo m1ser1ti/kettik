@@ -146,6 +146,12 @@ public enum LogDiagnostics {
              title: "Программа аварийно завершилась",
              advice: "Смотри строки перед «Unhandled exception» в логе: там указан модуль, в котором произошёл сбой. "
                  + "Часто помогает смена графики или сборки Wine."),
+        Rule(id: "sync-mismatch",
+             patterns: ["esync shared memory file", "msync shared memory file",
+                        "Server is running with WINEESYNC", "Server is running with WINEMSYNC"],
+             title: "В бутылке работает Wine с другими настройками ESync или MSync",
+             advice: "Все программы одной бутылки должны использовать одинаковые ESync и MSync. "
+                 + "Закрой остальные программы этой бутылки или останови её и запусти игру снова."),
         Rule(id: "esync-limit",
              patterns: ["esync: getrlimit", "ulimit -n", "Too many open files"],
              title: "Не хватает лимита открытых файлов",

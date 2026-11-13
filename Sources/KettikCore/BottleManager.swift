@@ -65,6 +65,51 @@ public enum MonoSupport {
     }
 }
 
+/// Режим синхронизации потоков, с которым запущен Wine в бутылке.
+///
+/// Все программы одной бутылки обслуживает один сервер Wine, и режим выбирается при его старте.
+/// Программа с другим режимом не запускается вовсе («Failed to open esync shared memory file»).
+public struct SyncMode: Equatable, Sendable {
+    public var esync: Bool
+    public var msync: Bool
+
+    public init(esync: Bool, msync: Bool) {
+        self.esync = esync
+        self.msync = msync
+    }
+
+    /// Режим, который получится из окружения запуска на данной сборке. Неподдерживаемые
+    /// ускорители не считаются: Wine такую переменную просто не читает.
+    public init(environment: [String: String], support: SyncSupport) {
+        esync = support.esync && environment["WINEESYNC"] == "1"
+        msync = support.msync && environment["WINEMSYNC"] == "1"
+    }
+
+    public init?(description: String) {
+        let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = ["esync=0 msync=0", "esync=1 msync=0", "esync=0 msync=1", "esync=1 msync=1"]
+            .firstIndex(of: text) else { return nil }
+        esync = match == 1 || match == 3
+        msync = match == 2 || match == 3
+    }
+
+    public var description: String { "esync=\(esync ? 1 : 0) msync=\(msync ? 1 : 0)" }
+
+    public var displayName: String {
+        switch (esync, msync) {
+        case (false, false): return "без ускорителей"
+        case (true, false): return "ESync"
+        case (false, true): return "MSync"
+        case (true, true): return "ESync и MSync"
+        }
+    }
+
+    func apply(to environment: inout [String: String]) {
+        environment["WINEESYNC"] = esync ? "1" : nil
+        environment["WINEMSYNC"] = msync ? "1" : nil
+    }
+}
+
 /// Запуск, для которого уже найдены бутылка и сборка Wine и вычислен план.
 public struct PreparedLaunch: Equatable, Sendable {
     public let plan: LaunchPlan
@@ -79,17 +124,21 @@ public struct BottleManager: Sendable {
     public let runner: WineRunner
     /// Сколько секунд ждать инициализацию бутылки (`wineboot --init`).
     public let initTimeout: TimeInterval
+    /// Сколько секунд ждать, пока завершится сервер Wine от предыдущего запуска с другим режимом синхронизации.
+    public let syncSettleTimeout: TimeInterval
 
     /// Windows-программы не открывают пути длиннее 260 символов. Wine при инициализации читает
     /// свой `share/wine/wine.inf` по полному пути и на более длинном зацикливается.
     public static let maxRuntimePathLength = 240
 
     public init(paths: AppPaths = AppPaths(), locator: RuntimeLocator = RuntimeLocator(),
-                runner: WineRunner = WineRunner(), initTimeout: TimeInterval = 300) {
+                runner: WineRunner = WineRunner(), initTimeout: TimeInterval = 300,
+                syncSettleTimeout: TimeInterval = 8) {
         self.paths = paths
         self.locator = locator
         self.runner = runner
         self.initTimeout = initTimeout
+        self.syncSettleTimeout = syncSettleTimeout
     }
 
     public var bottles: BottleStore { BottleStore(paths: paths) }
@@ -226,9 +275,47 @@ public struct BottleManager: Sendable {
     /// Выполняет подготовленный запуск и ждёт завершения программы.
     public func run(_ launch: PreparedLaunch, timeout: TimeInterval? = nil,
                     onStart: ((Process) -> Void)? = nil) throws -> RunResult {
-        try runner.run(launch.plan, timeout: timeout, onStart: onStart, onTimeout: {
+        let plan = settleSyncMode(launch.plan, runtime: launch.runtime, prefix: launch.prefix)
+        return try runner.run(plan, timeout: timeout, onStart: onStart, onTimeout: {
             runner.wineserver(["-k"], runtime: launch.runtime, prefix: launch.prefix)
         })
+    }
+
+    /// Файл, в котором записан режим синхронизации последнего запуска в бутылке.
+    func syncModeFile(prefix: URL) -> URL {
+        prefix.deletingLastPathComponent().appendingPathComponent("sync-mode")
+    }
+
+    /// Режим синхронизации последнего запуска в бутылке или `nil`, если в ней ещё ничего не запускали.
+    public func lastSyncMode(bottle name: String) -> SyncMode? {
+        (try? String(contentsOf: syncModeFile(prefix: paths.prefix(name)), encoding: .utf8))
+            .flatMap(SyncMode.init(description:))
+    }
+
+    /// Приводит режим синхронизации запуска в согласие с тем, что уже работает в бутылке.
+    ///
+    /// Если прошлый запуск был в другом режиме, ждём, пока его сервер Wine завершится (обычно пара секунд).
+    /// Если сервер занят другой программой, запускаемся в его режиме: иначе Wine не стартует вовсе.
+    func settleSyncMode(_ plan: LaunchPlan, runtime: Runtime, prefix: URL) -> LaunchPlan {
+        let requested = SyncMode(environment: plan.environment, support: runtime.syncSupport)
+        let file = syncModeFile(prefix: prefix)
+        let recorded = (try? String(contentsOf: file, encoding: .utf8)).flatMap(SyncMode.init(description:))
+        func record(_ mode: SyncMode) { try? mode.description.write(to: file, atomically: true, encoding: .utf8) }
+
+        guard let recorded, recorded != requested else {
+            record(requested)
+            return plan
+        }
+        if runner.wineserverExits(runtime: runtime, prefix: prefix, within: syncSettleTimeout) {
+            record(requested)
+            return plan
+        }
+        var adjusted = plan
+        recorded.apply(to: &adjusted.environment)
+        adjusted.preamble = "Kettik: в бутылке уже работает программа в режиме «\(recorded.displayName)», "
+            + "поэтому этот запуск идёт в нём же, а не в режиме «\(requested.displayName)». "
+            + "Чтобы сменить режим, закрой остальные программы бутылки."
+        return adjusted
     }
 
     /// Запускает игру по профилю и ждёт её завершения.
@@ -244,11 +331,38 @@ public struct BottleManager: Sendable {
                      overrides: [String: String] = [:]) throws -> RunResult {
         let bottle = try bottles.load(name)
         let runtime = try runtime(for: bottle)
-        let plan = LaunchPlanner.plan(command: command, bottle: bottle, runtime: runtime, paths: paths,
-                                      extraOverrides: overrides)
         let prefix = paths.prefix(bottle.name)
+        let plan = settleSyncMode(
+            LaunchPlanner.plan(command: command, bottle: bottle, runtime: runtime, paths: paths,
+                               extraOverrides: overrides),
+            runtime: runtime, prefix: prefix)
         return try runner.run(plan, timeout: timeout, onTimeout: {
             runner.wineserver(["-k"], runtime: runtime, prefix: prefix)
         })
+    }
+}
+
+public extension BottleManager {
+    /// Один раз включает ESync в профилях, созданных до того, как он стал включаться сам.
+    ///
+    /// Затрагивает только профили без ESync и без MSync, у которых сборка Wine бутылки умеет ESync.
+    /// После первого вызова ставится отметка, поэтому ESync, выключенный пользователем позже, остаётся выключенным.
+    /// - Returns: названия изменённых профилей.
+    @discardableResult
+    func enableESyncInExistingProfiles() -> [String] {
+        let marker = paths.home.appendingPathComponent("migrations/esync-default")
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: marker.path) else { return [] }
+        var changed: [String] = []
+        for var profile in profiles.list() where !profile.esync && !profile.msync {
+            guard let bottle = try? bottles.load(profile.bottle),
+                  let runtime = locator.runtime(id: bottle.runtimeID), runtime.syncSupport.esync
+            else { continue }
+            profile.esync = true
+            if (try? profiles.save(profile)) != nil { changed.append(profile.name) }
+        }
+        try? fm.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data().write(to: marker)
+        return changed
     }
 }

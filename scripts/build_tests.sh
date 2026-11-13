@@ -16,3 +16,8 @@ echo "Собрано: $ROOT/build/gfx_test.exe"
 "$CC" -O2 -Wall -Wextra -Wno-missing-field-initializers -finput-charset=UTF-8 -fexec-charset=UTF-8 \
   -o "$ROOT/build/api_probe.exe" "$ROOT/tests/api_probe.c" -ladvapi32 -static
 echo "Собрано: $ROOT/build/api_probe.exe"
+
+"$CC" -O2 -Wall -Wextra -Wno-missing-field-initializers -finput-charset=UTF-8 -fexec-charset=UTF-8 \
+  -o "$ROOT/build/bench_test.exe" "$ROOT/tests/bench_test.c" \
+  -ld3d11 -ld3dcompiler -ldxgi -ldxguid -luuid -static
+echo "Собрано: $ROOT/build/bench_test.exe"

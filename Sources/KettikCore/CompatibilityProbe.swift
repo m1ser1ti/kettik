@@ -66,20 +66,22 @@ public enum CompatibilityProbe {
         return ProbeReport(lines: lines, completed: completed, wineVersion: wine)
     }
 
-    /// Ищет `api_probe.exe`: переменная `KETTIK_PROBE`, ресурсы приложения, каталог `build` проекта.
+    /// Ищет тестовую Windows-программу Kettik: переменная окружения, ресурсы приложения, каталог `build` проекта.
+    /// По умолчанию это зонд `api_probe.exe` и переменная `KETTIK_PROBE`.
     public static func locate(
+        name: String = "api_probe.exe", environmentKey: String = "KETTIK_PROBE",
         environment: [String: String] = ProcessInfo.processInfo.environment,
         executable: URL? = Bundle.main.executableURL,
         currentDirectory: URL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
     ) -> URL? {
         var candidates: [URL] = []
-        if let custom = environment["KETTIK_PROBE"], !custom.isEmpty { candidates.append(URL(fileURLWithPath: custom)) }
+        if let custom = environment[environmentKey], !custom.isEmpty { candidates.append(URL(fileURLWithPath: custom)) }
         if let executable {
             // Kettik.app/Contents/MacOS/kettik-cli → Kettik.app/Contents/Resources/api_probe.exe
             candidates.append(executable.deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Resources/api_probe.exe"))
+                .appendingPathComponent("Resources").appendingPathComponent(name))
         }
-        candidates.append(currentDirectory.appendingPathComponent("build/api_probe.exe"))
+        candidates.append(currentDirectory.appendingPathComponent("build").appendingPathComponent(name))
         return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 }

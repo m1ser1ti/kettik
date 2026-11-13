@@ -7,14 +7,17 @@ public struct LaunchPlan: Equatable, Sendable {
     public var environment: [String: String]
     public var workingDirectory: URL?
     public var logFile: URL
+    /// Примечание лаунчера, которое пишется первой строкой лога (например, что настройки изменены).
+    public var preamble: String?
 
     public init(executable: URL, arguments: [String], environment: [String: String],
-                workingDirectory: URL? = nil, logFile: URL) {
+                workingDirectory: URL? = nil, logFile: URL, preamble: String? = nil) {
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
         self.workingDirectory = workingDirectory
         self.logFile = logFile
+        self.preamble = preamble
     }
 }
 

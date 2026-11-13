@@ -63,6 +63,8 @@ public final class AppModel: ObservableObject {
 
     public init(manager: BottleManager = BottleManager()) {
         self.manager = manager
+        // Играм, добавленным до появления ESync по умолчанию, он включается один раз при первом запуске.
+        manager.enableESyncInExistingProfiles()
         reload()
     }
 
@@ -79,6 +81,13 @@ public final class AppModel: ObservableObject {
 
     public func profile(_ id: UUID) -> GameProfile? { profiles.first { $0.id == id } }
     public func bottle(named name: String) -> Bottle? { bottles.first { $0.name == name } }
+
+    /// Какие ускорители синхронизации умеет сборка Wine, на которой создана бутылка.
+    public func syncSupport(forBottle name: String) -> SyncSupport {
+        guard let bottle = bottle(named: name), let runtime = runtimes.first(where: { $0.id == bottle.runtimeID })
+        else { return .none }
+        return runtime.syncSupport
+    }
 
     /// Бэкенды, которые можно выбрать для сборки на этой машине.
     public func graphicsOptions(for runtime: Runtime) -> [GraphicsBackend] {
@@ -103,7 +112,9 @@ public final class AppModel: ObservableObject {
         guard !profiles.contains(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) else {
             return report("Игра с названием «\(trimmed)» уже есть")
         }
-        let profile = GameProfile(name: trimmed, bottle: bottle, executable: executable)
+        // ESync включается сразу, если сборка бутылки его умеет: по замерам это главный ускоритель.
+        var profile = GameProfile(name: trimmed, bottle: bottle, executable: executable)
+        profile.esync = syncSupport(forBottle: bottle).esync
         do {
             try manager.profiles.save(profile)
         } catch {

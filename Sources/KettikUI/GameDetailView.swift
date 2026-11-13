@@ -26,6 +26,7 @@ struct GameDetailView: View {
     private var isRunning: Bool { model.running.contains(profileID) }
     private var bottle: Bottle? { model.bottle(named: draft.bottle) }
     private var usesDXVK: Bool { bottle?.graphics == .dxvk }
+    private var syncSupport: SyncSupport { model.syncSupport(forBottle: draft.bottle) }
     private var diagnoses: [Diagnosis] { LogDiagnostics.diagnose(logText) }
 
     var body: some View {
@@ -51,6 +52,21 @@ struct GameDetailView: View {
             Button("Убрать из списка", role: .destructive) { model.deleteGame(profileID) }
         } message: {
             Text("Удалятся только настройки запуска. Файлы игры и бутылка останутся на месте.")
+        }
+    }
+
+    /// Пояснение под переключателями синхронизации: что умеет сборка этой бутылки.
+    private var syncHint: String {
+        switch (syncSupport.esync, syncSupport.msync) {
+        case (false, false):
+            return "Сборка Wine этой бутылки не умеет ни ESync, ни MSync."
+        case (true, false):
+            return "ESync заметно ускоряет игры, которые активно используют потоки. MSync эта сборка не умеет."
+        case (false, true):
+            return "MSync заметно ускоряет игры, которые активно используют потоки. ESync эта сборка не умеет."
+        case (true, true):
+            return "Оба заметно ускоряют игры, которые активно используют потоки. ESync стабильнее, "
+                + "MSync быстрее, но с ним бывают рывки. Все игры одной бутылки работают в одном режиме."
         }
     }
 
@@ -99,7 +115,10 @@ struct GameDetailView: View {
             Section("Производительность") {
                 Toggle("Счётчик FPS поверх игры (Metal HUD)", isOn: $draft.metalHUD)
                 Toggle("ESync — быстрая синхронизация потоков", isOn: $draft.esync)
+                    .disabled(!syncSupport.esync)
                 Toggle("MSync — то же, вариант для macOS", isOn: $draft.msync)
+                    .disabled(!syncSupport.msync)
+                Text(syncHint).font(.caption).foregroundStyle(.secondary)
                 TextField("Ограничение FPS", value: $draft.frameRateLimit, format: .number,
                           prompt: Text("без ограничения"))
                     .disabled(!usesDXVK)

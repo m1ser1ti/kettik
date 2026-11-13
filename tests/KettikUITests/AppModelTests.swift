@@ -68,6 +68,42 @@ import Testing
         expectEqual(model.profiles.count, 1)
     }
 
+    @Test func testNewGameGetsESyncOnlyWhereRuntimeSupportsIt() async throws {
+        let box = try Sandbox()
+        sandboxes.append(box)
+        try box.addRuntime(.gptk, wineName: "wine64", d3dMetal: true, sync: true)
+        try box.addRuntime(.staging)
+        try box.addDXVK()
+        let model = AppModel(manager: box.manager)
+        let fast = await model.createBottle(name: "fast", runtimeID: "gptk")
+        let plain = await model.createBottle(name: "plain", runtimeID: "staging")
+        expectTrue(fast && plain, model.errorMessage ?? "")
+
+        expectEqual(model.syncSupport(forBottle: "fast"), SyncSupport(esync: true, msync: true))
+        expectEqual(model.syncSupport(forBottle: "plain"), SyncSupport.none)
+        expectEqual(model.syncSupport(forBottle: "missing"), SyncSupport.none)
+        expectEqual(model.addGame(name: "A", executable: "a.exe", bottle: "fast")?.esync, true)
+        expectEqual(model.addGame(name: "B", executable: "b.exe", bottle: "plain")?.esync, false)
+        expectEqual(model.profiles.map(\.msync), [false, false], "MSync сам не включается")
+    }
+
+    @Test func testOpeningAppEnablesESyncInOldProfiles() async throws {
+        let box = try Sandbox()
+        sandboxes.append(box)
+        try box.addRuntime(.gptk, wineName: "wine64", d3dMetal: true, sync: true)
+        try box.manager.create(name: "main", runtimeID: "gptk")
+        try box.manager.profiles.save(GameProfile(name: "Old", bottle: "main", executable: "old.exe"))
+
+        let model = AppModel(manager: box.manager)
+        expectEqual(model.profiles.map(\.esync), [true], "старый профиль получает ESync при открытии приложения")
+
+        var game = try unwrap(model.profiles.first)
+        game.esync = false
+        model.update(game)
+        expectEqual(AppModel(manager: box.manager).profiles.map(\.esync), [false],
+                    "выключенный вручную ESync при следующем открытии не возвращается")
+    }
+
     @Test func testUpdatePersistsAndIgnoresEmptyName() async throws {
         let (model, box) = try await makeModel()
         var game = try unwrap(model.addGame(name: "Game", executable: "C:\\g.exe", bottle: "main"))

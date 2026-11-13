@@ -19,12 +19,15 @@ cp "$BIN_DIR/KettikApp" "$APP/Contents/MacOS/Kettik"
 # не различает регистр, и «kettik» затёр бы основной бинарник «Kettik».
 cp "$BIN_DIR/kettik" "$APP/Contents/MacOS/kettik-cli"
 
-# Зонд совместимости для команды «kettik-cli doctor». Собирается scripts/build_tests.sh (нужен mingw-w64).
-if [ -f "$ROOT/build/api_probe.exe" ]; then
-  cp "$ROOT/build/api_probe.exe" "$APP/Contents/Resources/api_probe.exe"
-else
-  echo "Предупреждение: нет build/api_probe.exe, команда doctor в приложении работать не будет" >&2
-fi
+# Тестовые Windows-программы для команд «kettik-cli doctor» и «kettik-cli bench».
+# Собираются scripts/build_tests.sh (нужен mingw-w64).
+for tool in api_probe.exe bench_test.exe; do
+  if [ -f "$ROOT/build/$tool" ]; then
+    cp "$ROOT/build/$tool" "$APP/Contents/Resources/$tool"
+  else
+    echo "Предупреждение: нет build/$tool, соответствующая команда в приложении работать не будет" >&2
+  fi
+done
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

@@ -698,3 +698,247 @@ import KettikTestSupport
         expectThrows(try box.manager.probe(bottle: "none", executable: exe))
     }
 }
+
+@Suite struct BenchmarkTests {
+    @Test func testParsesBenchOutput() throws {
+        let run = try unwrap(BenchmarkParser.parse("""
+        INFO  Видеоадаптер: AMD Compatibility Mode
+        BENCH resolution=1280x720
+        BENCH avg_fps=120.08
+        BENCH low1_fps=71.46
+        BENCH window_fps=120.0,119.5,118.0
+        RESULT PASS
+        """))
+        expectEqual(run.values["resolution"], "1280x720")
+        expectEqual(run.number("avg_fps"), 120.08)
+        expectNil(run.number("resolution"), "нечисловое значение не превращается в число")
+        expectNil(run.number("missing"))
+        expectEqual(run.windowFPS, [120.0, 119.5, 118.0])
+    }
+
+    @Test func testUnfinishedBenchIsRejected() {
+        expectNil(BenchmarkParser.parse("BENCH avg_fps=100\n"), "без RESULT PASS прогон не считается")
+        expectNil(BenchmarkParser.parse("BENCH avg_fps=100\nFAIL  D3D11\nRESULT FAIL\n"))
+        expectNil(BenchmarkParser.parse(""))
+    }
+
+    @Test func testStatistics() throws {
+        let stat = try unwrap(BenchStat([50, 55, 45]))
+        expectEqual(stat.mean, 50)
+        expectEqual(stat.min, 45)
+        expectEqual(stat.max, 55)
+        expectEqual(stat.spreadPercent, 20)
+        expectNil(BenchStat([]))
+        expectEqual(BenchStat([0, 0])?.spreadPercent, 0, "нулевое среднее не даёт деления на ноль")
+    }
+
+    @Test func testParsesProcessList() {
+        let prefix = "/Users/u/Library/Application Support/Kettik/runtimes/wine/X/Contents/Resources/wine"
+        let output = """
+          101   0:01.50  20480 \(prefix)/bin/wine64-preloader
+          102  12:34.56 102400 \(prefix)/bin/wineserver
+          103   1:02:03.00   512 /usr/sbin/cfprefsd
+          104   0:07.10 150420 /Users/u/Desktop/Kettik/build/bench_test.exe
+          105   0:00.06  13344 C:\\windows\\system32\\winedevice.exe
+          bad line
+        """
+        let found = SystemSampler.parseProcesses(output, pathPrefixes: [prefix])
+        expectEqual(found.map(\.pid), [101, 102], "путь с пробелами разбирается, чужие процессы отбрасываются")
+        // Wine 11 показывает процессы как путь к программе и как Windows-путь.
+        let wine11 = SystemSampler.parseProcesses(
+            output, pathPrefixes: [prefix, "/Users/u/Desktop/Kettik/build/bench_test.exe", "C:\\"])
+        expectEqual(wine11.map(\.pid), [101, 102, 104, 105])
+        expectEqual(found[0].cpuSeconds, 1.5)
+        expectEqual(found[0].memoryMB, 20)
+        expectEqual(found[1].cpuSeconds, 754.56)
+        expectEqual(found[1].memoryMB, 100)
+    }
+
+    @Test func testParsesCPUTimeFormats() {
+        expectEqual(SystemSampler.parseCPUTime("0:01.23"), 1.23)
+        expectEqual(SystemSampler.parseCPUTime("1:02:03.5"), 3723.5)
+        expectEqual(SystemSampler.parseCPUTime("2-01:00:00"), 2 * 86400 + 3600)
+        expectNil(SystemSampler.parseCPUTime("n/a"))
+    }
+
+    @Test func testParsesGPUUtilization() {
+        let ioreg = #"  "PerformanceStatistics" = {"Tiler Utilization %"=78,"Device Utilization %"=64,"In use system memory"=534085632}"#
+        expectEqual(SystemSampler.parseGPU(ioreg), 64)
+        expectNil(SystemSampler.parseGPU("no such class"))
+    }
+
+    @Test func testThermalRanking() {
+        expectTrue(SystemSampler.thermalRank("serious") > SystemSampler.thermalRank("fair"))
+        expectEqual(SystemSampler.thermalRank("nominal"), 0)
+        var cool = SystemUsage(), hot = SystemUsage()
+        cool.thermalWorst = "fair"
+        hot.thermalWorst = "serious"
+        let summary = BenchSummary(runs: [], usage: [cool, hot, cool], failedRuns: 0)
+        expectEqual(summary.thermalWorst, "serious")
+    }
+
+    @Test func testBenchRunsSeveralTimesWithProfileSettings() throws {
+        let box = try Sandbox()
+        try box.addRuntime(.gptk, wineName: "wine64", d3dMetal: true)
+        try box.manager.create(name: "b", runtimeID: "gptk")
+        let exe = box.root.appendingPathComponent("tools-bin/bench_test.exe")
+        try box.write("MZ", to: exe)
+        let profile = GameProfile(name: "bench", bottle: "b", executable: exe.path,
+                                  arguments: ["--sync", "400"], esync: true)
+        var reported: [Int] = []
+        let summary = try box.manager.bench(profile: profile, runs: 2, cooldown: 0) { index, run in
+            reported.append(index)
+            expectNotNil(run)
+        }
+        expectEqual(reported, [1, 2])
+        expectEqual(summary.runs.count, 2)
+        expectEqual(summary.failedRuns, 0)
+        expectEqual(summary.usage.count, 2)
+        expectEqual(summary.stat("avg_fps")?.mean, 60.5)
+        expectEqual(summary.stat("avg_fps")?.spreadPercent, 0)
+        expectEqual(summary.runs[0].values["esync"], "1", "настройки профиля доходят до запуска")
+        expectTrue(summary.runs[0].values["args"]?.hasSuffix("bench_test.exe --sync 400") == true)
+        expectEqual(box.manager.profiles.list(), [], "профиль бенчмарка на диск не сохраняется")
+    }
+
+    @Test func testBenchCountsFailedRuns() throws {
+        let box = try Sandbox()
+        try box.addRuntime(.gptk, wineName: "wine64", d3dMetal: true)
+        try box.manager.create(name: "b", runtimeID: "gptk")
+        // Обычная программа не печатает RESULT PASS, поэтому прогон считается несостоявшимся.
+        let profile = GameProfile(name: "bench", bottle: "b", executable: "C:\\other.exe")
+        let summary = try box.manager.bench(profile: profile, runs: 2, cooldown: 0)
+        expectEqual(summary.runs, [])
+        expectEqual(summary.failedRuns, 2)
+        expectNil(summary.stat("avg_fps"))
+    }
+}
+
+@Suite struct SyncModeTests {
+    /// Профиль, который запускает поддельный бенчмарк: тот печатает, какие ускорители получил.
+    func profile(_ box: Sandbox, esync: Bool = false, msync: Bool = false) throws -> GameProfile {
+        let exe = box.root.appendingPathComponent("tools-bin/bench_test.exe")
+        try box.write("MZ", to: exe)
+        return GameProfile(name: "p", bottle: "b", executable: exe.path, esync: esync, msync: msync)
+    }
+
+    func received(_ result: RunResult) -> String {
+        let run = BenchmarkParser.parse(result.stdout)
+        return "esync=\(run?.values["esync"] ?? "?") msync=\(run?.values["msync"] ?? "?")"
+    }
+
+    @Test func testDetectsSyncSupportFromRuntimeFiles() throws {
+        let box = try Sandbox()
+        try box.addRuntime(.crossover, sync: true)
+        try box.addRuntime(.staging)
+        expectEqual(box.locator.runtime(id: "crossover")?.syncSupport, SyncSupport(esync: true, msync: true))
+        expectEqual(box.locator.runtime(id: "staging")?.syncSupport, SyncSupport.none)
+    }
+
+    @Test func testModeDescriptionRoundTrip() {
+        for mode in [SyncMode(esync: false, msync: false), SyncMode(esync: true, msync: false),
+                     SyncMode(esync: false, msync: true), SyncMode(esync: true, msync: true)] {
+            expectEqual(SyncMode(description: mode.description + "\n"), mode)
+        }
+        expectNil(SyncMode(description: "garbage"))
+        expectEqual(SyncMode(esync: true, msync: false).displayName, "ESync")
+    }
+
+    @Test func testUnsupportedAcceleratorsDoNotCount() {
+        let environment = ["WINEESYNC": "1", "WINEMSYNC": "1"]
+        expectEqual(SyncMode(environment: environment, support: .none), SyncMode(esync: false, msync: false))
+        expectEqual(SyncMode(environment: environment, support: SyncSupport(esync: true, msync: false)),
+                    SyncMode(esync: true, msync: false))
+        expectEqual(SyncMode(environment: [:], support: SyncSupport(esync: true, msync: true)),
+                    SyncMode(esync: false, msync: false))
+    }
+
+    @Test func testRunRecordsModeAndSwitchesWhenServerIsGone() throws {
+        let box = try Sandbox()
+        try box.addRuntime(.crossover, sync: true)
+        try box.addDXVK()
+        let manager = box.manager
+        try manager.create(name: "b", runtimeID: "crossover")
+        expectNil(manager.lastSyncMode(bottle: "b"))
+
+        expectEqual(received(try manager.run(profile: try profile(box, esync: true))), "esync=1 msync=")
+        expectEqual(manager.lastSyncMode(bottle: "b"), SyncMode(esync: true, msync: false))
+
+        // Сервер от прошлого запуска уже завершился: новый режим применяется как запрошен.
+        let second = try manager.run(profile: try profile(box, msync: true))
+        expectEqual(received(second), "esync= msync=1")
+        expectEqual(manager.lastSyncMode(bottle: "b"), SyncMode(esync: false, msync: true))
+        expectFalse(box.read(second.logFile).contains("Kettik:"), "без конфликта примечания в логе нет")
+        expectTrue(box.read(box.paths.bottleDirectory("b").appendingPathComponent("wineserver.calls"))
+            .contains("--wait"), "перед сменой режима проверяется, что прежний сервер завершился")
+    }
+
+    @Test func testRunFollowsRunningServerInsteadOfFailing() throws {
+        let box = try Sandbox()
+        try box.addRuntime(.crossover, sync: true)
+        try box.addDXVK()
+        let manager = BottleManager(paths: box.paths, locator: box.locator, syncSettleTimeout: 0.4)
+        try manager.create(name: "b", runtimeID: "crossover")
+        expectEqual(received(try manager.run(profile: try profile(box, esync: true))), "esync=1 msync=")
+
+        // В бутылке «работает» другая программа: сервер на --wait не отвечает.
+        try box.write(Sandbox.busyWineserver, to: box.wineserverFile(.crossover), executable: true)
+        let started = Date()
+        let result = try manager.run(profile: try profile(box))
+        expectLess(Date().timeIntervalSince(started), 5, "ожидание ограничено настройкой syncSettleTimeout")
+        expectEqual(received(result), "esync=1 msync=", "запуск идёт в режиме работающего сервера")
+        expectEqual(manager.lastSyncMode(bottle: "b"), SyncMode(esync: true, msync: false), "запись о режиме не меняется")
+        let log = box.read(result.logFile)
+        expectTrue(log.hasPrefix("Kettik: в бутылке уже работает программа в режиме «ESync»"), log)
+
+        // Служебные команды без профиля тоже подстраиваются, иначе doctor и exec не запустились бы рядом с игрой.
+        let exec = try manager.exec(bottle: "b", command: ["cmd", "/c", "ver"])
+        expectTrue(box.read(exec.logFile).hasPrefix("Kettik:"))
+    }
+
+    @Test func testRuntimeWithoutSupportNeverWaits() throws {
+        let box = try Sandbox()
+        try box.addRuntime(.staging)
+        try box.addDXVK()
+        let manager = box.manager
+        try manager.create(name: "b", runtimeID: "staging")
+        _ = try manager.run(profile: try profile(box, esync: true))
+        _ = try manager.run(profile: try profile(box))
+        expectEqual(manager.lastSyncMode(bottle: "b"), SyncMode(esync: false, msync: false),
+                    "сборка без ускорителей всегда работает в одном режиме")
+        let calls = box.read(box.paths.bottleDirectory("b").appendingPathComponent("wineserver.calls"))
+        expectEqual(calls, "--wait\n", "единственный вызов --wait остался от создания бутылки")
+    }
+
+    @Test func testExistingProfilesGetESyncOnce() throws {
+        let box = try Sandbox()
+        try box.addRuntime(.gptk, wineName: "wine64", d3dMetal: true, sync: true)
+        try box.addRuntime(.staging)
+        try box.addDXVK()
+        let manager = box.manager
+        try manager.create(name: "fast", runtimeID: "gptk")
+        try manager.create(name: "plain", runtimeID: "staging")
+        try manager.profiles.save(GameProfile(name: "Old", bottle: "fast", executable: "a.exe"))
+        try manager.profiles.save(GameProfile(name: "OnStaging", bottle: "plain", executable: "b.exe"))
+        try manager.profiles.save(GameProfile(name: "UsesMSync", bottle: "fast", executable: "c.exe", msync: true))
+        try manager.profiles.save(GameProfile(name: "Orphan", bottle: "gone", executable: "d.exe"))
+
+        expectEqual(manager.enableESyncInExistingProfiles(), ["Old"])
+        expectEqual(try manager.profiles.find("Old").esync, true)
+        expectEqual(try manager.profiles.find("OnStaging").esync, false, "сборка без ESync не трогается")
+        expectEqual(try manager.profiles.find("UsesMSync").esync, false, "выбранный вручную MSync не трогается")
+        expectEqual(try manager.profiles.find("Orphan").esync, false)
+
+        // Пользователь выключил ESync для проблемной игры: повторно он не включается.
+        var old = try manager.profiles.find("Old")
+        old.esync = false
+        try manager.profiles.save(old)
+        expectEqual(manager.enableESyncInExistingProfiles(), [])
+        expectEqual(try manager.profiles.find("Old").esync, false)
+    }
+
+    @Test func testDiagnosesSyncMismatchInLog() {
+        let log = "0104:err:esync:esync_init Failed to open esync shared memory file; make sure no stale wineserver"
+        expectEqual(LogDiagnostics.diagnose(log).map(\.id), ["sync-mismatch"])
+    }
+}

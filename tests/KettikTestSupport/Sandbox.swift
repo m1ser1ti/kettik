@@ -12,6 +12,11 @@ public final class Sandbox {
     #!/bin/sh
     case "$1" in
       --version) echo "wine-9.9 (Fake Toolkit 1.1)"; exit 0 ;;
+      */bench_test.exe)
+        echo "INFO  Видеоадаптер: Fake"
+        echo "BENCH avg_fps=60.50"; echo "BENCH low1_fps=45.25"; echo "BENCH work_ms_avg=10.000"
+        echo "BENCH window_fps=61.0,60.0"; echo "BENCH esync=$WINEESYNC"; echo "BENCH msync=$WINEMSYNC"; echo "BENCH args=$*"
+        echo "RESULT PASS"; exit 0 ;;
       wineboot)
         mkdir -p "$WINEPREFIX/drive_c/windows/system32" "$WINEPREFIX/drive_c/windows/syswow64"
         echo builtin > "$WINEPREFIX/drive_c/windows/system32/d3d11.dll"
@@ -64,12 +69,29 @@ public final class Sandbox {
     exit 0
     """
 
+    /// Сервер, который «занят»: на `--wait` не отвечает, как настоящий при работающей программе.
+    public static let busyWineserver = """
+    #!/bin/sh
+    # WINEESYNC WINEMSYNC
+    echo "$@" >> "$(dirname "$WINEPREFIX")/wineserver.calls"
+    case "$1" in --wait) exec sleep 60 ;; esac
+    exit 0
+    """
+
+    /// Путь к поддельному серверу Wine сборки: тест может подменить его содержимое.
+    public func wineserverFile(_ kind: RuntimeKind) -> URL {
+        tools.appendingPathComponent(RuntimeLocator.knownRoots.first { $0.0 == kind }!.1)
+            .appendingPathComponent("bin/wineserver")
+    }
+
+    /// - Parameter sync: сборка «умеет» ESync и MSync (в файле сервера есть имена этих переменных).
     public func addRuntime(_ kind: RuntimeKind, wineName: String = "wine", d3dMetal: Bool = false,
-                           script: String = Sandbox.fakeWine) throws {
+                           script: String = Sandbox.fakeWine, sync: Bool = false) throws {
         let relative = RuntimeLocator.knownRoots.first { $0.0 == kind }!.1
         let runtimeRoot = tools.appendingPathComponent(relative)
         try write(script, to: runtimeRoot.appendingPathComponent("bin/\(wineName)"), executable: true)
-        try write(Self.fakeWineserver, to: runtimeRoot.appendingPathComponent("bin/wineserver"), executable: true)
+        try write(Self.fakeWineserver + (sync ? "\n# WINEESYNC WINEMSYNC\n" : ""),
+                  to: runtimeRoot.appendingPathComponent("bin/wineserver"), executable: true)
         if d3dMetal {
             let plist = """
             <?xml version="1.0" encoding="UTF-8"?>
