@@ -122,8 +122,10 @@ struct GameDetailView: View {
                 TextField("Ограничение FPS", value: $draft.frameRateLimit, format: .number,
                           prompt: Text("без ограничения"))
                     .disabled(!usesDXVK)
+                Toggle("Компилировать шейдеры в фоне — меньше рывков", isOn: $draft.dxvkAsync)
+                    .disabled(!usesDXVK)
                 if !usesDXVK {
-                    Text("Ограничение FPS работает только в бутылках с DXVK.")
+                    Text("Ограничение FPS и фоновые шейдеры работают только в бутылках с DXVK.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

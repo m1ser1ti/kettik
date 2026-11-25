@@ -61,8 +61,12 @@ public enum LaunchPlanner {
             if profile.esync { env["WINEESYNC"] = "1" }
             if profile.msync { env["WINEMSYNC"] = "1" }
             if profile.metalHUD { env["MTL_HUD_ENABLED"] = "1" }
-            if let limit = profile.frameRateLimit, limit > 0, bottle.graphics == .dxvk {
-                env["DXVK_FRAME_RATE"] = String(limit)
+            if bottle.graphics == .dxvk {
+                if let limit = profile.frameRateLimit, limit > 0 { env["DXVK_FRAME_RATE"] = String(limit) }
+                if profile.dxvkAsync { env["DXVK_ASYNC"] = "1" }
+                // Без этих путей DXVK пишет кеш шейдеров и свои логи в папку игры.
+                env["DXVK_STATE_CACHE_PATH"] = windowsPath(paths.shaderCache(profile.id))
+                env["DXVK_LOG_PATH"] = windowsPath(paths.logs(bottle.name))
             }
         }
         if !overrides.isEmpty { env["WINEDLLOVERRIDES"] = dllOverridesString(overrides) }
@@ -71,6 +75,11 @@ public enum LaunchPlanner {
             env.merge(profile.environment) { _, new in new }
         }
         return env
+    }
+
+    /// Путь macOS так, как его видит Windows-программа под Wine: диск Z: — корень файловой системы Mac.
+    public static func windowsPath(_ url: URL) -> String {
+        "Z:" + url.path.replacingOccurrences(of: "/", with: "\\")
     }
 
     static func logFile(paths: AppPaths, bottle: String, prefix: String, now: Date) -> URL {

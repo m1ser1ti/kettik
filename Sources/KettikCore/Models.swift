@@ -33,6 +33,9 @@ public struct GameProfile: Codable, Equatable, Identifiable, Sendable {
     public var msync: Bool
     /// Ограничение FPS. Работает только с DXVK.
     public var frameRateLimit: Int?
+    /// Компилировать шейдеры DXVK в фоне (DXVK_ASYNC): меньше рывков, когда в кадре появляется новое,
+    /// зато новый объект может на долю секунды не нарисоваться. Работает только с DXVK.
+    public var dxvkAsync: Bool
     /// Переопределения DLL, например `["d3dcompiler_47": "n,b"]`.
     public var dllOverrides: [String: String]
     /// Дополнительные переменные окружения; перекрывают вычисленные.
@@ -43,7 +46,7 @@ public struct GameProfile: Codable, Equatable, Identifiable, Sendable {
         id: UUID = UUID(), name: String, bottle: String, executable: String,
         arguments: [String] = [], workingDirectory: String? = nil,
         metalHUD: Bool = false, esync: Bool = false, msync: Bool = false,
-        frameRateLimit: Int? = nil, dllOverrides: [String: String] = [:],
+        frameRateLimit: Int? = nil, dxvkAsync: Bool = true, dllOverrides: [String: String] = [:],
         environment: [String: String] = [:], wineDebug: String? = nil
     ) {
         self.id = id
@@ -56,6 +59,7 @@ public struct GameProfile: Codable, Equatable, Identifiable, Sendable {
         self.esync = esync
         self.msync = msync
         self.frameRateLimit = frameRateLimit
+        self.dxvkAsync = dxvkAsync
         self.dllOverrides = dllOverrides
         self.environment = environment
         self.wineDebug = wineDebug
@@ -75,6 +79,7 @@ public struct GameProfile: Codable, Equatable, Identifiable, Sendable {
         esync = try c.decodeIfPresent(Bool.self, forKey: .esync) ?? false
         msync = try c.decodeIfPresent(Bool.self, forKey: .msync) ?? false
         frameRateLimit = try c.decodeIfPresent(Int.self, forKey: .frameRateLimit)
+        dxvkAsync = try c.decodeIfPresent(Bool.self, forKey: .dxvkAsync) ?? true
         dllOverrides = try c.decodeIfPresent([String: String].self, forKey: .dllOverrides) ?? [:]
         environment = try c.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
         wineDebug = try c.decodeIfPresent(String.self, forKey: .wineDebug)

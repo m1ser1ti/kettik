@@ -42,6 +42,13 @@ final class ProcessBox: @unchecked Sendable {
 }
 
 /// Состояние приложения: игры, бутылки, запущенные процессы. Вся работа с Wine идёт в фоне.
+/// Какую бутылку предложить для новой игры и почему.
+public struct BottleSuggestion: Equatable, Sendable {
+    /// `nil` — подходящей бутылки нет или выбор на графику не влияет.
+    public let bottle: String?
+    public let note: String
+}
+
 @MainActor
 public final class AppModel: ObservableObject {
     @Published public private(set) var runtimes: [Runtime] = []
@@ -87,6 +94,23 @@ public final class AppModel: ObservableObject {
         guard let bottle = bottle(named: name), let runtime = runtimes.first(where: { $0.id == bottle.runtimeID })
         else { return .none }
         return runtime.syncSupport
+    }
+
+    /// Подсказка при выборе .exe: какую графику использует игра и какая бутылка ей подходит.
+    /// Читаются только заголовки файлов игры, ничего не запускается и не меняется.
+    public func bottleSuggestion(forExecutable path: String) -> BottleSuggestion? {
+        guard let inspection = GameInspector.inspect(executable: URL(fileURLWithPath: path)) else { return nil }
+        let best = GameInspector.recommendedBottle(for: inspection, among: bottles)
+        var note = "Игра: \(inspection.summary)."
+        if let best {
+            note += " Подходит бутылка «\(best.name)» — \(best.graphics.displayName)."
+        } else if let api = inspection.primaryAPI, api.preferredGraphics.isEmpty {
+            note += " \(api.displayName) работает через WineD3D в любой бутылке."
+        } else if let api = inspection.primaryAPI {
+            note += " Для неё лучше бутылка с графикой "
+                + api.preferredGraphics.map(\.displayName).joined(separator: " или ") + "."
+        }
+        return BottleSuggestion(bottle: best?.name, note: note)
     }
 
     /// Бэкенды, которые можно выбрать для сборки на этой машине.

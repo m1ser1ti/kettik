@@ -119,6 +119,25 @@ import KettikTestSupport
         let profile = GameProfile(name: "G", bottle: "b", executable: "x.exe", frameRateLimit: 60)
         let env = LaunchPlanner.environment(bottle: bottle, runtime: gptk, paths: paths, profile: profile, base: base)
         expectNil(env["DXVK_FRAME_RATE"])
+        expectNil(env["DXVK_ASYNC"])
+        expectNil(env["DXVK_STATE_CACHE_PATH"])
+    }
+
+    @Test func testDXVKCacheAndLogsLiveInKettikFolder() throws {
+        let bottle = Bottle(name: "b", runtimeID: "crossover", graphics: .dxvk)
+        let id = try unwrap(UUID(uuidString: "0A0B0C0D-0000-0000-0000-000000000001"))
+        let profile = GameProfile(id: id, name: "G", bottle: "b", executable: "x.exe")
+        let env = LaunchPlanner.environment(bottle: bottle, runtime: crossover, paths: paths, profile: profile, base: base)
+        expectEqual(env["DXVK_ASYNC"], "1")
+        expectEqual(env["DXVK_STATE_CACHE_PATH"], "Z:\\data\\kettik\\shader-cache\\0a0b0c0d-0000-0000-0000-000000000001")
+        expectEqual(env["DXVK_LOG_PATH"], "Z:\\data\\kettik\\bottles\\b\\logs")
+
+        var quiet = profile
+        quiet.dxvkAsync = false
+        quiet.environment = ["DXVK_STATE_CACHE_PATH": "C:\\cache"]
+        let custom = LaunchPlanner.environment(bottle: bottle, runtime: crossover, paths: paths, profile: quiet, base: base)
+        expectNil(custom["DXVK_ASYNC"])
+        expectEqual(custom["DXVK_STATE_CACHE_PATH"], "C:\\cache", "переменная из профиля важнее")
     }
 
     @Test func testPlanForProfile() {
@@ -189,6 +208,7 @@ import KettikTestSupport
         expectEqual(profile.arguments, [])
         expectFalse(profile.metalHUD)
         expectEqual(profile.dllOverrides, [:])
+        expectTrue(profile.dxvkAsync, "фоновые шейдеры включены и у старых профилей")
     }
 }
 
@@ -542,9 +562,9 @@ import KettikTestSupport
         expectTrue(report.contains("Система: macOS 27.3.0, Apple M4, 16 ГБ"))
         expectTrue(report.contains("Бутылка: b (gptk, d3dmetal)"))
         expectTrue(report.contains("Файл: ~/Games/game.exe"))
-        expectTrue(report.contains("HUD вкл, ESync выкл, MSync выкл, лимит FPS 60"))
+        expectTrue(report.contains("HUD вкл, ESync выкл, MSync выкл, лимит FPS 60, фоновые шейдеры DXVK вкл"))
         expectTrue(report.contains("Переопределения DLL: d3d11=n"))
-        expectTrue(report.contains("Найденные проблемы: Игре не хватает библиотеки"))
+        expectTrue(report.contains("Найденные проблемы: Игре не хватает библиотек: X.dll"))
         expectTrue(report.contains("Конец лога (run-20261112-010203.log):"))
         expectTrue(report.contains("loading ~/Games/data"))
         expectTrue(report.contains("Переменные окружения: API_TOKEN"))
@@ -940,5 +960,173 @@ import KettikTestSupport
     @Test func testDiagnosesSyncMismatchInLog() {
         let log = "0104:err:esync:esync_init Failed to open esync shared memory file; make sure no stale wineserver"
         expectEqual(LogDiagnostics.diagnose(log).map(\.id), ["sync-mismatch"])
+    }
+}
+
+@Suite struct MissingLibraryTests {
+    let log = """
+    0024:err:module:import_dll Library MSVCP140.dll (which is needed by L"C:\\Game\\game.exe") not found
+    0024:err:module:import_dll Library VCRUNTIME140_1.dll (which is needed by L"C:\\Game\\game.exe") not found
+    0024:err:module:import_dll Library MSVCP140.dll (which is needed by L"C:\\Game\\engine.dll") not found
+    0024:err:module:import_dll Library d3dx9_43.dll (which is needed by L"C:\\Game\\game.exe") not found
+    0024:err:module:import_dll Library bink2w64.dll (which is needed by L"C:\\Game\\game.exe") not found
+    """
+
+    @Test func testNamesEachLibraryOnce() {
+        expectEqual(LogDiagnostics.missingLibraryNames(log),
+                    ["MSVCP140.dll", "VCRUNTIME140_1.dll", "d3dx9_43.dll", "bink2w64.dll"])
+    }
+
+    @Test func testExplainsWhereLibrariesComeFrom() throws {
+        let found = try unwrap(LogDiagnostics.diagnose(log).first { $0.id == "missing-dll" })
+        expectEqual(found.title, "Игре не хватает библиотек: MSVCP140.dll, VCRUNTIME140_1.dll, d3dx9_43.dll, bink2w64.dll")
+        let lines = found.advice.split(separator: "\n").map(String.init)
+        expectEqual(lines.count, 3)
+        expectTrue(lines[0].hasPrefix("MSVCP140.dll, VCRUNTIME140_1.dll — входит в Visual C++ Redistributable 2015–2022"))
+        expectTrue(lines[1].hasPrefix("d3dx9_43.dll — входит в DirectX End-User Runtime"))
+        expectTrue(lines[2].hasPrefix("bink2w64.dll — не системная библиотека Windows"))
+    }
+
+    @Test func testKnownPackages() {
+        expectEqual(LogDiagnostics.package(forLibrary: "msvcr100.dll"), "Visual C++ Redistributable 2010")
+        expectEqual(LogDiagnostics.package(forLibrary: "XINPUT1_3.dll"), "DirectX End-User Runtime (выпуск июня 2010)")
+        expectEqual(LogDiagnostics.package(forLibrary: "xinput1_4.dll"), nil, "xinput1_4 есть в самом Wine")
+        expectEqual(LogDiagnostics.package(forLibrary: "mscoree.dll"), ".NET (Wine Mono или .NET Framework)")
+    }
+}
+
+/// Собирает минимальную Windows-программу (PE) с заданной таблицей импорта.
+enum PEBuilder {
+    static func make(is64Bit: Bool = true, imports: [String] = [], delayImports: [String] = [],
+                     oldStyleDelay: Bool = false) -> Data {
+        let imageBase: UInt64 = is64Bit ? 0x1_4000_0000 : 0x40_0000
+        let optionalSize = is64Bit ? 240 : 224
+        let peOffset = 0x80
+        let sectionTableOffset = peOffset + 24 + optionalSize
+        let sectionRVA = 0x1000, sectionRaw = 0x200, sectionSize = 0x1000
+        var bytes = [UInt8](repeating: 0, count: sectionRaw + sectionSize)
+        func put16(_ o: Int, _ v: Int) { bytes[o] = UInt8(v & 0xFF); bytes[o + 1] = UInt8((v >> 8) & 0xFF) }
+        func put32(_ o: Int, _ v: Int) { put16(o, v & 0xFFFF); put16(o + 2, (v >> 16) & 0xFFFF) }
+        func put64(_ o: Int, _ v: UInt64) { put32(o, Int(v & 0xFFFF_FFFF)); put32(o + 4, Int(v >> 32)) }
+
+        bytes[0] = 0x4D; bytes[1] = 0x5A
+        put32(0x3C, peOffset)
+        bytes[peOffset] = 0x50; bytes[peOffset + 1] = 0x45
+        put16(peOffset + 4, is64Bit ? 0x8664 : 0x14C)
+        put16(peOffset + 6, 1)
+        put16(peOffset + 20, optionalSize)
+        let optional = peOffset + 24
+        put16(optional, is64Bit ? 0x20B : 0x10B)
+        if is64Bit { put64(optional + 24, imageBase) } else { put32(optional + 28, Int(imageBase)) }
+        let directories = optional + (is64Bit ? 112 : 96)
+        put32(directories - 4, 16)
+
+        // Раздел: таблица импорта с 0x1000, отложенный импорт с 0x1200, имена с 0x1400.
+        put32(sectionTableOffset + 8, sectionSize)
+        put32(sectionTableOffset + 12, sectionRVA)
+        put32(sectionTableOffset + 16, sectionSize)
+        put32(sectionTableOffset + 20, sectionRaw)
+        var nameRVA = 0x1400
+        func addName(_ name: String) -> Int {
+            let rva = nameRVA
+            for (i, c) in name.utf8.enumerated() { bytes[sectionRaw + rva - sectionRVA + i] = c }
+            nameRVA += name.utf8.count + 1
+            return rva
+        }
+        if !imports.isEmpty {
+            put32(directories + 8, 0x1000)
+            for (i, dll) in imports.enumerated() { put32(sectionRaw + i * 20 + 12, addName(dll)) }
+        }
+        if !delayImports.isEmpty {
+            put32(directories + 13 * 8, 0x1200)
+            for (i, dll) in delayImports.enumerated() {
+                let entry = sectionRaw + 0x200 + i * 32
+                let rva = addName(dll)
+                if oldStyleDelay {
+                    put32(entry + 4, Int(UInt64(rva) + imageBase))
+                } else {
+                    put32(entry, 1)
+                    put32(entry + 4, rva)
+                }
+            }
+        }
+        return Data(bytes)
+    }
+}
+
+@Suite struct GameInspectorTests {
+    @Test func testReadsImportsOf64BitProgram() throws {
+        let result = try unwrap(PEImports.parse(PEBuilder.make(imports: ["KERNEL32.dll", "d3d11.dll"],
+                                                               delayImports: ["XINPUT1_3.dll"])))
+        expectTrue(result.is64Bit)
+        expectEqual(result.dlls, ["kernel32.dll", "d3d11.dll", "xinput1_3.dll"])
+    }
+
+    @Test func testReadsOldStyleDelayImportsOf32BitProgram() throws {
+        let result = try unwrap(PEImports.parse(PEBuilder.make(is64Bit: false, imports: ["d3d9.dll"],
+                                                               delayImports: ["d3d12.dll"], oldStyleDelay: true)))
+        expectFalse(result.is64Bit)
+        expectEqual(result.dlls, ["d3d9.dll", "d3d12.dll"])
+    }
+
+    @Test func testRejectsFilesThatAreNotPrograms() {
+        expectNil(PEImports.parse(Data("#!/bin/sh\necho hi\n".utf8)))
+        expectNil(PEImports.parse(Data([0x4D, 0x5A])))
+        var broken = PEBuilder.make(imports: ["d3d11.dll"])
+        broken[0x80] = 0  // испорчена подпись «PE»
+        expectNil(PEImports.parse(broken))
+    }
+
+    @Test func testUnityGameIsFoundThroughUnityPlayer() throws {
+        let box = try Sandbox()
+        let folder = box.root.appendingPathComponent("Games/Unity Game")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try PEBuilder.make(imports: ["kernel32.dll", "UnityPlayer.dll"]).write(to: folder.appendingPathComponent("Game.exe"))
+        try PEBuilder.make(imports: ["d3d11.dll", "d3d12.dll", "dxgi.dll"])
+            .write(to: folder.appendingPathComponent("UnityPlayer.dll"))
+        let info = try unwrap(GameInspector.inspect(executable: folder.appendingPathComponent("Game.exe")))
+        expectEqual(info.apis, [.d3d12, .d3d11])
+        expectEqual(info.engine, "Unity")
+        expectEqual(info.evidence, ["UnityPlayer.dll"])
+        expectEqual(info.summary, "DirectX 12, 64-бит, Unity")
+    }
+
+    @Test func testUnrealLauncherLeadsToRealProgram() throws {
+        let box = try Sandbox()
+        let folder = box.root.appendingPathComponent("Games/Shooter")
+        let win64 = folder.appendingPathComponent("Shooter/Binaries/Win64")
+        try FileManager.default.createDirectory(at: win64, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Engine"), withIntermediateDirectories: true)
+        try PEBuilder.make(imports: ["kernel32.dll"]).write(to: folder.appendingPathComponent("Shooter.exe"))
+        try PEBuilder.make(imports: ["d3d11.dll"]).write(to: win64.appendingPathComponent("Shooter-Win64-Shipping.exe"))
+        let info = try unwrap(GameInspector.inspect(executable: folder.appendingPathComponent("Shooter.exe")))
+        expectEqual(info.primaryAPI, .d3d11)
+        expectEqual(info.engine, "Unreal Engine")
+        expectEqual(info.evidence, ["Shooter/Binaries/Win64/Shooter-Win64-Shipping.exe"])
+    }
+
+    @Test func testRecommendsBottleByGraphics() {
+        let bottles = [Bottle(name: "dx", runtimeID: "crossover", graphics: .dxvk),
+                       Bottle(name: "other", runtimeID: "gptk", graphics: .d3dmetal),
+                       Bottle(name: "main", runtimeID: "gptk", graphics: .d3dmetal)]
+        func pick(_ api: GraphicsAPI, _ list: [Bottle] = bottles) -> String? {
+            GameInspector.recommendedBottle(for: GameInspection(is64Bit: true, apis: [api], engine: nil, evidence: []),
+                                            among: list)?.name
+        }
+        expectEqual(pick(.d3d12), "main", "среди равных — main")
+        expectEqual(pick(.d3d11), "main")
+        expectEqual(pick(.d3d11, [bottles[0]]), "dx", "без D3DMetal DX11 идёт в DXVK")
+        expectEqual(pick(.d3d10), "dx")
+        expectNil(pick(.d3d12, [bottles[0]]), "DX12 без D3DMetal не подобрать")
+        expectNil(pick(.d3d9), "DX9 в любой бутылке идёт через WineD3D")
+    }
+
+    @Test func testRealTestProgramUsesDirectX11() throws {
+        let exe = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("build/bench_test.exe")
+        guard FileManager.default.fileExists(atPath: exe.path) else { return }  // собирается mingw отдельно
+        let info = try unwrap(GameInspector.inspect(executable: exe))
+        expectEqual(info.primaryAPI, .d3d11)
+        expectEqual(info.is64Bit, true)
     }
 }

@@ -73,7 +73,8 @@ public enum DiagnosticReport {
             "Сборка Wine: \(runtime.map { "\($0.kind.displayName), \($0.root.path)" } ?? "не найдена")",
             "Версии: \(runtime.map { $0.versionSummary(wine: $0.wineVersion()) }.flatMap { $0.isEmpty ? nil : $0 } ?? "неизвестны")",
             "Настройки: HUD \(profile.metalHUD ? "вкл" : "выкл"), ESync \(profile.esync ? "вкл" : "выкл"), "
-                + "MSync \(profile.msync ? "вкл" : "выкл"), лимит FPS \(profile.frameRateLimit.map(String.init) ?? "нет")",
+                + "MSync \(profile.msync ? "вкл" : "выкл"), лимит FPS \(profile.frameRateLimit.map(String.init) ?? "нет"), "
+                + "фоновые шейдеры DXVK \(profile.dxvkAsync ? "вкл" : "выкл")",
             "Переопределения DLL: \(profile.dllOverrides.isEmpty ? "нет" : LaunchPlanner.dllOverridesString(profile.dllOverrides))",
             // Значения переменных в отчёт не попадают: в них могут быть ключи и пароли.
             "Переменные окружения: \(profile.environment.isEmpty ? "нет" : profile.environment.keys.sorted().joined(separator: ", "))",
@@ -162,8 +163,68 @@ public enum LogDiagnostics {
     /// и на логах настоящих игр пока не проверялись.
     public static func diagnose(_ log: String) -> [Diagnosis] {
         rules.compactMap { rule in
-            rule.patterns.contains { log.contains($0) }
-                ? Diagnosis(id: rule.id, title: rule.title, advice: rule.advice) : nil
+            guard rule.patterns.contains(where: { log.contains($0) }) else { return nil }
+            if rule.id == "missing-dll", let named = missingLibraries(log) { return named }
+            return Diagnosis(id: rule.id, title: rule.title, advice: rule.advice)
         }
+    }
+
+    /// Имена библиотек из строк вида
+    /// `err:module:import_dll Library MSVCP140.dll (which is needed by L"C:\\game.exe") not found`.
+    public static func missingLibraryNames(_ log: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: #"import_dll Library ([^\s()]+\.dll)"#,
+                                                   options: [.caseInsensitive]) else { return [] }
+        var seen = Set<String>()
+        return regex.matches(in: log, range: NSRange(log.startIndex..., in: log)).compactMap { match in
+            Range(match.range(at: 1), in: log).map { String(log[$0]) }
+        }.filter { seen.insert($0.lowercased()).inserted }
+    }
+
+    /// Откуда берётся библиотека. `nil` — неизвестная: скорее всего, файл из комплекта самой игры.
+    public static func package(forLibrary name: String) -> String? {
+        let dll = name.lowercased()
+        func starts(_ prefixes: String...) -> Bool { prefixes.contains { dll.hasPrefix($0) } }
+        if starts("msvcp140", "vcruntime140", "concrt140", "vcomp140", "vccorlib140", "mfc140") {
+            return "Visual C++ Redistributable 2015–2022"
+        }
+        if starts("msvcp120", "msvcr120", "vcomp120", "mfc120") { return "Visual C++ Redistributable 2013" }
+        if starts("msvcp110", "msvcr110", "vcomp110", "mfc110") { return "Visual C++ Redistributable 2012" }
+        if starts("msvcp100", "msvcr100", "vcomp100", "mfc100") { return "Visual C++ Redistributable 2010" }
+        if starts("msvcp90", "msvcr90", "msvcp80", "msvcr80") { return "Visual C++ Redistributable 2008 или 2005" }
+        if starts("d3dx9_", "d3dx10_", "d3dx11_", "xinput1_1", "xinput1_2", "xinput1_3", "x3daudio1_",
+                  "xaudio2_0", "xaudio2_1", "xaudio2_2", "xaudio2_3", "xaudio2_4", "xaudio2_5", "xaudio2_6",
+                  "xaudio2_7", "xapofx1_", "d3dcompiler_3", "d3dcompiler_40", "d3dcompiler_41",
+                  "d3dcompiler_42", "d3dcompiler_43", "d3dcsx_") {
+            return "DirectX End-User Runtime (выпуск июня 2010)"
+        }
+        if dll == "mscoree.dll" { return ".NET (Wine Mono или .NET Framework)" }
+        if starts("physxloader", "physx3", "physxcore", "physxcooking") { return "NVIDIA PhysX System Software" }
+        return nil
+    }
+
+    static func missingLibraries(_ log: String) -> Diagnosis? {
+        let names = missingLibraryNames(log)
+        guard !names.isEmpty else { return nil }
+        var groups: [(package: String?, names: [String])] = []
+        for name in names {
+            let package = package(forLibrary: name)
+            if let index = groups.firstIndex(where: { $0.package == package }) {
+                groups[index].names.append(name)
+            } else {
+                groups.append((package, [name]))
+            }
+        }
+        let advice = groups.map { group in
+            let files = group.names.joined(separator: ", ")
+            guard let package = group.package else {
+                return "\(files) — не системная библиотека Windows, а файл из комплекта игры или её "
+                    + "дополнительного ПО: проверь, что игра установлена полностью."
+            }
+            return "\(files) — входит в \(package). Скачай установщик с сайта Microsoft (или производителя) "
+                + "той же разрядности, что и игра, и запусти его в этой же бутылке: например, добавь его "
+                + "как игру и нажми «Играть»."
+        }.joined(separator: "\n")
+        return Diagnosis(id: "missing-dll", title: "Игре не хватает библиотек: \(names.joined(separator: ", "))",
+                         advice: advice)
     }
 }

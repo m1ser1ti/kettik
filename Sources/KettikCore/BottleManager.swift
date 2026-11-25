@@ -267,6 +267,10 @@ public struct BottleManager: Sendable {
     public func prepare(profile: GameProfile, now: Date = Date()) throws -> PreparedLaunch {
         let bottle = try bottles.load(profile.bottle)
         let runtime = try runtime(for: bottle)
+        if bottle.graphics == .dxvk {
+            // DXVK сам каталог кеша не создаёт и без него просто не сохраняет шейдеры.
+            try FileManager.default.createDirectory(at: paths.shaderCache(profile.id), withIntermediateDirectories: true)
+        }
         return PreparedLaunch(
             plan: LaunchPlanner.plan(profile: profile, bottle: bottle, runtime: runtime, paths: paths, now: now),
             runtime: runtime, prefix: paths.prefix(bottle.name))

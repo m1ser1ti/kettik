@@ -7,6 +7,8 @@ kettik — запуск Windows-программ на Mac через Wine
   kettik runtimes                                   найденные сборки Wine
   kettik runtimes import                            скопировать сборки из Heroic в свой каталог
   kettik report <профиль>                           отчёт о последнем запуске для разбора проблем
+  kettik inspect <файл.exe>                         определить DirectX, разрядность и движок игры
+                                                    и подсказать бутылку
   kettik bottle list                                список бутылок
   kettik bottle create <имя> [--runtime ID] [--graphics d3dmetal|dxvk|wined3d]
   kettik bottle dotnet <имя>                        подключить .NET (Wine Mono) в старой бутылке
@@ -19,7 +21,7 @@ kettik — запуск Windows-программ на Mac через Wine
   kettik exec <бутылка> [--timeout сек] [--override dll=режим]... <exe> [аргументы...]
   kettik doctor <бутылка>                           проверить, что в бутылке работают .NET, службы и
                                                     функции Windows, нужные установщикам лаунчеров
-  kettik bench <бутылка> [--runs N] [--esync] [--msync] [--hud] [--debug X] [--env K=V]...
+  kettik bench <бутылка> [--runs N] [--esync] [--msync] [--async] [--hud] [--debug X] [--env K=V]...
                          [--override dll=режим]... [--label текст] [--cooldown сек]
                          [--wait-cool сек] [-- параметры]
                                                     измерить скорость: FPS, худшие кадры, время кадра,
@@ -128,6 +130,23 @@ do {
     case "report":
         let profile = try manager.profiles.find(positional("имя профиля"))
         print(manager.report(for: profile))
+
+    case "inspect":
+        let file = URL(fileURLWithPath: positional("путь к .exe"))
+        guard let info = GameInspector.inspect(executable: file) else {
+            fail("\(file.path) — не Windows-программа или файл не читается")
+        }
+        print("Игра: \(info.summary)")
+        if info.apis.count > 1 { print("Все найденные интерфейсы: \(info.apis.map(\.displayName).joined(separator: ", "))") }
+        if !info.evidence.isEmpty { print("Найдено в: \(info.evidence.joined(separator: ", "))") }
+        let bottles = manager.bottles.list()
+        if let best = GameInspector.recommendedBottle(for: info, among: bottles) {
+            print("Подходящая бутылка: \(best.name) (\(best.graphics.displayName))")
+        } else if let api = info.primaryAPI, api.preferredGraphics.isEmpty {
+            print("\(api.displayName) в любой бутылке идёт через WineD3D: бутылку можно выбрать любую")
+        } else if info.primaryAPI != nil {
+            print("Подходящей бутылки нет: нужна графика \(info.primaryAPI!.preferredGraphics.map(\.displayName).joined(separator: " или "))")
+        }
 
     case "bottle":
         switch positional("подкоманда bottle") {
@@ -256,6 +275,7 @@ do {
         let waitCool = option("--wait-cool").flatMap { Double($0) }
         let debug = option("--debug")
         let esync = flag("--esync"), msync = flag("--msync"), hud = flag("--hud")
+        let asyncShaders = flag("--async")
         let environment = keyValues(options("--env"), option: "--env")
         let overrides = keyValues(options("--override"), option: "--override")
         let name = positional("имя бутылки")
@@ -265,9 +285,12 @@ do {
         let bottle = try manager.bottles.load(name)
         let runtime = manager.locator.runtime(id: bottle.runtimeID)
         let versions = runtime.map { $0.versionSummary(wine: $0.wineVersion()) } ?? ""
+        // Постоянный id: кеш шейдеров у замеров один, а не новая папка на каждый запуск.
+        // Фоновые шейдеры по умолчанию выключены, чтобы замеры сравнивались с прежними.
         let profile = GameProfile(
+            id: UUID(uuidString: "00000000-0000-0000-0000-0000000be5c0")!,
             name: "bench", bottle: name, executable: exe.path, arguments: args + passthrough,
-            metalHUD: hud, esync: esync, msync: msync, dllOverrides: overrides,
+            metalHUD: hud, esync: esync, msync: msync, dxvkAsync: asyncShaders, dllOverrides: overrides,
             environment: environment, wineDebug: debug)
         func note(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
         note("Бенчмарк: бутылка \(name) (\(bottle.runtimeID), \(bottle.graphics.rawValue)), \(versions)")

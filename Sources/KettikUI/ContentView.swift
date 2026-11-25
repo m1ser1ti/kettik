@@ -101,6 +101,7 @@ struct AddGameSheet: View {
     @State private var executable = ""
     @State private var bottle = ""
     @State private var showPicker = false
+    @State private var suggestion: BottleSuggestion?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -131,6 +132,9 @@ struct AddGameSheet: View {
                             Text("\(item.name) — \(item.graphics.displayName)").tag(item.name)
                         }
                     }
+                    if let suggestion {
+                        Text(suggestion.note).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 .formStyle(.grouped)
                 .scrollDisabled(true)
@@ -155,6 +159,8 @@ struct AddGameSheet: View {
             guard case .success(let url) = result else { return }
             executable = url.path
             if name.isEmpty { name = url.deletingPathExtension().lastPathComponent }
+            suggestion = model.bottleSuggestion(forExecutable: url.path)
+            if let suggested = suggestion?.bottle { bottle = suggested }
         }
     }
 }

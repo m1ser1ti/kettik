@@ -24,6 +24,12 @@ public struct AppPaths: Equatable, Sendable {
     public func prefix(_ name: String) -> URL { bottleDirectory(name).appendingPathComponent("prefix") }
     public func logs(_ name: String) -> URL { bottleDirectory(name).appendingPathComponent("logs") }
     public func bottleFile(_ name: String) -> URL { bottleDirectory(name).appendingPathComponent("bottle.json") }
+    /// Кеш шейдеров DXVK для одной игры. Он привязан к профилю, а не к бутылке и не к папке игры:
+    /// файлы игры остаются нетронутыми, а кеш переживает пересоздание бутылки.
+    public var shaderCacheDirectory: URL { home.appendingPathComponent("shader-cache") }
+    public func shaderCache(_ profile: UUID) -> URL {
+        shaderCacheDirectory.appendingPathComponent(profile.uuidString.lowercased())
+    }
 }
 
 public enum BottleName {
