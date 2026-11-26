@@ -12,6 +12,8 @@ kettik — запуск Windows-программ на Mac через Wine
   kettik bottle list                                список бутылок
   kettik bottle create <имя> [--runtime ID] [--graphics d3dmetal|dxvk|wined3d]
   kettik bottle dotnet <имя>                        подключить .NET (Wine Mono) в старой бутылке
+  kettik bottle install <имя> vcrun2022             скачать с сайта Microsoft и тихо установить
+                                                    Visual C++ 2015–2022 (около 40 МБ)
   kettik bottle delete <имя> --yes                  удалить бутылку со всем содержимым
   kettik profile list                               список профилей игр
   kettik profile add <имя> --bottle <бутылка> --exe <путь> [--hud] [--no-esync] [--msync]
@@ -152,7 +154,9 @@ do {
         switch positional("подкоманда bottle") {
         case "list":
             for b in manager.bottles.list() {
-                print("\(b.name.padding(toLength: 20, withPad: " ", startingAt: 0)) \(b.runtimeID), \(b.graphics.rawValue)")
+                let extras = WindowsComponent.all.filter { manager.isInstalled($0, bottle: b.name) }.map(\.id)
+                print("\(b.name.padding(toLength: 20, withPad: " ", startingAt: 0)) \(b.runtimeID), \(b.graphics.rawValue)"
+                      + (extras.isEmpty ? "" : "; установлено: \(extras.joined(separator: ", "))"))
             }
         case "create":
             let runtime = option("--runtime") ?? "gptk"
@@ -173,6 +177,16 @@ do {
             let name = positional("имя бутылки")
             guard try manager.addDotNet(name: name) else { fail("не удалось подключить .NET в бутылке «\(name)»") }
             print(".NET (Wine Mono) подключён в бутылке «\(name)»")
+        case "install":
+            let name = positional("имя бутылки")
+            let id = positional("компонент (\(WindowsComponent.all.map(\.id).joined(separator: ", ")))")
+            guard let component = WindowsComponent.find(id) else { throw ComponentError.unknown(id) }
+            if manager.isInstalled(component, bottle: name) {
+                print("\(component.displayName) уже установлен в бутылке «\(name)»")
+                break
+            }
+            try manager.install(component, bottle: name) { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+            print("\(component.displayName) установлен в бутылку «\(name)»")
         case "delete":
             let confirmed = flag("--yes")
             let name = positional("имя бутылки")

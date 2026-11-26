@@ -173,6 +173,7 @@ struct BottlesSheet: View {
     @State private var runtimeID = ""
     @State private var graphics: GraphicsBackend = .d3dmetal
     @State private var pendingDelete: Bottle?
+    @State private var pendingInstall: Bottle?
 
     private var runtime: Runtime? { model.runtimes.first { $0.id == runtimeID } }
     private var options: [GraphicsBackend] { runtime.map(model.graphicsOptions) ?? [] }
@@ -194,14 +195,34 @@ struct BottlesSheet: View {
                                 Text(bottle.name)
                                 Text("\(bottle.runtimeID) · \(bottle.graphics.displayName)")
                                     .font(.caption).foregroundStyle(.secondary)
+                                if model.hasComponent(.vcrun2022, bottle: bottle.name) {
+                                    Label("\(WindowsComponent.vcrun2022.displayName) установлен", systemImage: "checkmark")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                             Spacer()
+                            if !model.hasComponent(.vcrun2022, bottle: bottle.name) {
+                                Button("Установить Visual C++…") { pendingInstall = bottle }
+                                    .disabled(model.busy != nil)
+                                    .help("Библиотеки Visual C++ 2015–2022 нужны большинству игр. Официальный установщик Microsoft")
+                            }
                             Button("Удалить…", role: .destructive) { pendingDelete = bottle }
                                 .disabled(model.busy != nil)
                         }
                         .padding(.vertical, 6)
                         Divider()
                     }
+                }
+                .confirmationDialog(
+                    "Установить \(WindowsComponent.vcrun2022.displayName) в «\(pendingInstall?.name ?? "")»?",
+                    isPresented: Binding(get: { pendingInstall != nil }, set: { if !$0 { pendingInstall = nil } }),
+                    presenting: pendingInstall
+                ) { bottle in
+                    Button("Скачать и установить") {
+                        Task { await model.install(.vcrun2022, bottle: bottle.name) }
+                    }
+                } message: { bottle in
+                    Text(AppModel.installPrompt(.vcrun2022, bottle: bottle.name))
                 }
             }
 

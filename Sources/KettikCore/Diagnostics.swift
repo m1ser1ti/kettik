@@ -202,6 +202,23 @@ public enum LogDiagnostics {
         return nil
     }
 
+    /// Компонент, который Kettik умеет поставить в бутылку сам, для пакета из `package(forLibrary:)`.
+    static func component(forPackage package: String) -> WindowsComponent? {
+        package == "Visual C++ Redistributable 2015–2022" ? .vcrun2022 : nil
+    }
+
+    /// Компоненты, которых, судя по логу, не хватает игре и которые Kettik может установить сам.
+    public static func neededComponents(_ log: String) -> [WindowsComponent] {
+        var result: [WindowsComponent] = []
+        for name in missingLibraryNames(log) {
+            if let package = package(forLibrary: name), let component = component(forPackage: package),
+               !result.contains(component) {
+                result.append(component)
+            }
+        }
+        return result
+    }
+
     static func missingLibraries(_ log: String) -> Diagnosis? {
         let names = missingLibraryNames(log)
         guard !names.isEmpty else { return nil }
@@ -219,6 +236,10 @@ public enum LogDiagnostics {
             guard let package = group.package else {
                 return "\(files) — не системная библиотека Windows, а файл из комплекта игры или её "
                     + "дополнительного ПО: проверь, что игра установлена полностью."
+            }
+            if let component = component(forPackage: package) {
+                return "\(files) — входит в \(package). Kettik ставит его сам: кнопка «Установить "
+                    + "\(component.displayName)» под этим сообщением или в окне «Бутылки»."
             }
             return "\(files) — входит в \(package). Скачай установщик с сайта Microsoft (или производителя) "
                 + "той же разрядности, что и игра, и запусти его в этой же бутылке: например, добавь его "

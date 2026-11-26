@@ -54,6 +54,8 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var runtimes: [Runtime] = []
     @Published public private(set) var dxvkAvailable = false
     @Published public private(set) var bottles: [Bottle] = []
+    /// Какие компоненты Microsoft установлены в каждую бутылку: имя бутылки → идентификаторы.
+    @Published public private(set) var components: [String: Set<String>] = [:]
     @Published public private(set) var profiles: [GameProfile] = []
     @Published public var selection: UUID?
     @Published public private(set) var running: Set<UUID> = []
@@ -63,6 +65,8 @@ public final class AppModel: ObservableObject {
     @Published public var errorMessage: String?
 
     public let manager: BottleManager
+    /// Откуда брать установщики компонентов; `nil` — с сайта Microsoft. Тесты подставляют свой.
+    public var componentDownloader: ComponentDownloader?
     private var currentLog: [UUID: URL] = [:]
     private var processes: [UUID: ProcessBox] = [:]
     private var stopRequested: Set<UUID> = []
@@ -81,6 +85,10 @@ public final class AppModel: ObservableObject {
         runtimes = manager.locator.discover()
         dxvkAvailable = manager.locator.dxvkDirectory() != nil
         bottles = manager.bottles.list()
+        let manager = self.manager
+        components = Dictionary(uniqueKeysWithValues: bottles.map { bottle in
+            (bottle.name, Set(WindowsComponent.all.filter { manager.isInstalled($0, bottle: bottle.name) }.map(\.id)))
+        })
         profiles = manager.profiles.list()
         if let selection, !profiles.contains(where: { $0.id == selection }) { self.selection = nil }
         if selection == nil { selection = profiles.first?.id }
@@ -216,6 +224,48 @@ public final class AppModel: ObservableObject {
                 lastRun[profile.id] = nil
                 currentLog[profile.id] = nil
             }
+            reload()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            reload()
+            return false
+        }
+    }
+
+    // MARK: Компоненты Microsoft
+
+    public func hasComponent(_ component: WindowsComponent, bottle: String) -> Bool {
+        components[bottle]?.contains(component.id) == true
+    }
+
+    /// Текст подтверждения перед установкой: что скачается, откуда и куда поставится.
+    public static func installPrompt(_ component: WindowsComponent, bottle: String) -> String {
+        "Kettik скачает официальные установщики \(component.displayName) с сайта Microsoft "
+            + "(около \(component.downloadSizeMB) МБ), проверит их контрольные суммы и тихо установит в бутылку "
+            + "«\(bottle)». Установщики сохранятся, второй раз скачивать не придётся."
+    }
+
+    /// Скачивает и ставит компонент в бутылку. Ход установки виден в строке состояния.
+    @discardableResult
+    public func install(_ component: WindowsComponent, bottle: String) async -> Bool {
+        guard busy == nil else { return false }
+        guard !profiles.contains(where: { $0.bottle == bottle && running.contains($0.id) }) else {
+            errorMessage = "В бутылке «\(bottle)» запущена игра. Сначала останови её"
+            return false
+        }
+        busy = "Устанавливаю \(component.displayName) в «\(bottle)»…"
+        defer { busy = nil }
+        let manager = self.manager
+        let downloader = componentDownloader
+        do {
+            try await Task.detached {
+                try manager.install(component, bottle: bottle, downloader: downloader) { step in
+                    Task { @MainActor [weak self] in
+                        if self?.busy != nil { self?.busy = step }
+                    }
+                }
+            }.value
             reload()
             return true
         } catch {

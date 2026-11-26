@@ -985,6 +985,9 @@ import KettikTestSupport
         expectTrue(lines[0].hasPrefix("MSVCP140.dll, VCRUNTIME140_1.dll — входит в Visual C++ Redistributable 2015–2022"))
         expectTrue(lines[1].hasPrefix("d3dx9_43.dll — входит в DirectX End-User Runtime"))
         expectTrue(lines[2].hasPrefix("bink2w64.dll — не системная библиотека Windows"))
+        expectTrue(lines[0].contains("кнопка «Установить Visual C++ 2015–2022»"), lines[0])
+        expectEqual(LogDiagnostics.neededComponents(log), [.vcrun2022])
+        expectEqual(LogDiagnostics.neededComponents("err:module:import_dll Library d3dx9_43.dll"), [])
     }
 
     @Test func testKnownPackages() {
@@ -992,65 +995,6 @@ import KettikTestSupport
         expectEqual(LogDiagnostics.package(forLibrary: "XINPUT1_3.dll"), "DirectX End-User Runtime (выпуск июня 2010)")
         expectEqual(LogDiagnostics.package(forLibrary: "xinput1_4.dll"), nil, "xinput1_4 есть в самом Wine")
         expectEqual(LogDiagnostics.package(forLibrary: "mscoree.dll"), ".NET (Wine Mono или .NET Framework)")
-    }
-}
-
-/// Собирает минимальную Windows-программу (PE) с заданной таблицей импорта.
-enum PEBuilder {
-    static func make(is64Bit: Bool = true, imports: [String] = [], delayImports: [String] = [],
-                     oldStyleDelay: Bool = false) -> Data {
-        let imageBase: UInt64 = is64Bit ? 0x1_4000_0000 : 0x40_0000
-        let optionalSize = is64Bit ? 240 : 224
-        let peOffset = 0x80
-        let sectionTableOffset = peOffset + 24 + optionalSize
-        let sectionRVA = 0x1000, sectionRaw = 0x200, sectionSize = 0x1000
-        var bytes = [UInt8](repeating: 0, count: sectionRaw + sectionSize)
-        func put16(_ o: Int, _ v: Int) { bytes[o] = UInt8(v & 0xFF); bytes[o + 1] = UInt8((v >> 8) & 0xFF) }
-        func put32(_ o: Int, _ v: Int) { put16(o, v & 0xFFFF); put16(o + 2, (v >> 16) & 0xFFFF) }
-        func put64(_ o: Int, _ v: UInt64) { put32(o, Int(v & 0xFFFF_FFFF)); put32(o + 4, Int(v >> 32)) }
-
-        bytes[0] = 0x4D; bytes[1] = 0x5A
-        put32(0x3C, peOffset)
-        bytes[peOffset] = 0x50; bytes[peOffset + 1] = 0x45
-        put16(peOffset + 4, is64Bit ? 0x8664 : 0x14C)
-        put16(peOffset + 6, 1)
-        put16(peOffset + 20, optionalSize)
-        let optional = peOffset + 24
-        put16(optional, is64Bit ? 0x20B : 0x10B)
-        if is64Bit { put64(optional + 24, imageBase) } else { put32(optional + 28, Int(imageBase)) }
-        let directories = optional + (is64Bit ? 112 : 96)
-        put32(directories - 4, 16)
-
-        // Раздел: таблица импорта с 0x1000, отложенный импорт с 0x1200, имена с 0x1400.
-        put32(sectionTableOffset + 8, sectionSize)
-        put32(sectionTableOffset + 12, sectionRVA)
-        put32(sectionTableOffset + 16, sectionSize)
-        put32(sectionTableOffset + 20, sectionRaw)
-        var nameRVA = 0x1400
-        func addName(_ name: String) -> Int {
-            let rva = nameRVA
-            for (i, c) in name.utf8.enumerated() { bytes[sectionRaw + rva - sectionRVA + i] = c }
-            nameRVA += name.utf8.count + 1
-            return rva
-        }
-        if !imports.isEmpty {
-            put32(directories + 8, 0x1000)
-            for (i, dll) in imports.enumerated() { put32(sectionRaw + i * 20 + 12, addName(dll)) }
-        }
-        if !delayImports.isEmpty {
-            put32(directories + 13 * 8, 0x1200)
-            for (i, dll) in delayImports.enumerated() {
-                let entry = sectionRaw + 0x200 + i * 32
-                let rva = addName(dll)
-                if oldStyleDelay {
-                    put32(entry + 4, Int(UInt64(rva) + imageBase))
-                } else {
-                    put32(entry, 1)
-                    put32(entry + 4, rva)
-                }
-            }
-        }
-        return Data(bytes)
     }
 }
 
@@ -1128,5 +1072,217 @@ enum PEBuilder {
         let info = try unwrap(GameInspector.inspect(executable: exe))
         expectEqual(info.primaryAPI, .d3d11)
         expectEqual(info.is64Bit, true)
+    }
+}
+
+/// Ошибка компонента, которую бросило выражение, или `nil`, если оно ничего не бросило.
+func expectThrowsError<T>(_ body: @autoclosure () throws -> T) -> ComponentError? {
+    do { _ = try body(); Issue.record("ожидалась ошибка"); return nil } catch { return error as? ComponentError }
+}
+
+@Suite struct ComponentTests {
+    static let hash = String(repeating: "ab", count: 32)
+
+    /// Поддельное скачивание: отдаёт программу Windows и запоминает, сколько раз его вызвали.
+    final class FakeServer: @unchecked Sendable {
+        let lock = NSLock()
+        var calls: [URL] = []
+        let content: Data
+        let finalURL: (URL) -> URL
+
+        init(content: Data = PEBuilder.make(is64Bit: false), finalURL: @escaping (URL) -> URL) {
+            self.content = content
+            self.finalURL = finalURL
+        }
+
+        var fetch: ComponentDownloader.Fetch {
+            { url in
+                self.lock.lock()
+                self.calls.append(url)
+                self.lock.unlock()
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("fake-\(UUID().uuidString)")
+                try self.content.write(to: file)
+                return (file, self.finalURL(url))
+            }
+        }
+
+        /// Адрес как у Microsoft: в пути лежит SHA-256 содержимого.
+        static func microsoft(for content: Data) -> (URL) -> URL {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("hash-\(UUID().uuidString)")
+            try? content.write(to: file)
+            let sum = (try? ComponentDownloader.sha256(of: file)) ?? ""
+            try? FileManager.default.removeItem(at: file)
+            return { URL(string: "https://download.visualstudio.microsoft.com/download/pr/1/\(sum.uppercased())/\($0.lastPathComponent)")! }
+        }
+    }
+
+    @Test func testChecksumIsTakenOnlyFromMicrosoftAddress() throws {
+        let good = URL(string: "https://download.visualstudio.microsoft.com/download/pr/x/\(Self.hash.uppercased())/VC_redist.x64.exe")!
+        expectEqual(try ComponentDownloader.verifiedChecksum(good), Self.hash)
+        expectThrows(try ComponentDownloader.verifiedChecksum(
+            URL(string: "http://download.visualstudio.microsoft.com/download/pr/x/\(Self.hash)/a.exe")!), "только HTTPS")
+        expectThrows(try ComponentDownloader.verifiedChecksum(
+            URL(string: "https://example.com/download/pr/x/\(Self.hash)/a.exe")!), "только сайт Microsoft")
+        expectThrows(try ComponentDownloader.verifiedChecksum(
+            URL(string: "https://download.visualstudio.microsoft.com/download/pr/x/a.exe")!), "без суммы не ставим")
+    }
+
+    @Test func testDownloadIsVerifiedAndCached() throws {
+        let box = try Sandbox()
+        let content = PEBuilder.make(is64Bit: false)
+        let server = FakeServer(content: content, finalURL: FakeServer.microsoft(for: content))
+        let downloader = ComponentDownloader(cache: box.root.appendingPathComponent("cache"), fetch: server.fetch)
+        let installer = WindowsComponent.vcrun2022.installers[1]
+
+        let first = try downloader.file(for: installer, component: .vcrun2022)
+        expectEqual(first.lastPathComponent, "VC_redist.x64.exe")
+        expectEqual(try Data(contentsOf: first), content)
+        let second = try downloader.file(for: installer, component: .vcrun2022)
+        expectEqual(second, first)
+        expectEqual(server.calls, [installer.url], "второй раз берётся из кеша")
+
+        // Испорченный файл в кеше скачивается заново.
+        try Data("MZ broken".utf8).write(to: first)
+        _ = try downloader.file(for: installer, component: .vcrun2022)
+        expectEqual(server.calls.count, 2)
+        expectEqual(try Data(contentsOf: first), content)
+    }
+
+    @Test func testWrongChecksumOrNotAProgramIsRejected() throws {
+        let box = try Sandbox()
+        let installer = WindowsComponent.vcrun2022.installers[0]
+        let tampered = FakeServer(content: PEBuilder.make(is64Bit: false),
+                                  finalURL: FakeServer.microsoft(for: Data("другое".utf8)))
+        let cache = box.root.appendingPathComponent("cache")
+        expectEqual(try? ComponentDownloader(cache: cache, fetch: tampered.fetch)
+            .file(for: installer, component: .vcrun2022), nil)
+        expectFalse(FileManager.default.fileExists(atPath: cache.appendingPathComponent("vcrun2022/VC_redist.x86.exe").path))
+
+        let text = Data("not a program".utf8)
+        let page = FakeServer(content: text, finalURL: FakeServer.microsoft(for: text))
+        expectThrows(try ComponentDownloader(cache: cache, fetch: page.fetch).file(for: installer, component: .vcrun2022))
+    }
+
+    @Test func testInstallRunsBothInstallersAndSwitchesLibraries() throws {
+        let box = try Sandbox()
+        try box.addRuntime(.crossover)
+        try box.addDXVK()
+        try box.manager.create(name: "games", runtimeID: "crossover")
+        expectFalse(box.manager.isInstalled(.vcrun2022, bottle: "games"))
+        // Заглушки Wine, как в настоящей бутылке: одну установщик заменит, другую нет.
+        let system32 = box.paths.prefix("games").appendingPathComponent("drive_c/windows/system32")
+        try Self.wineStub.write(to: system32.appendingPathComponent("msvcp140.dll"))
+        try Self.wineStub.write(to: system32.appendingPathComponent("vcamp140.dll"))
+
+        let content = PEBuilder.make(is64Bit: false)
+        let server = FakeServer(content: content, finalURL: FakeServer.microsoft(for: content))
+        var steps: [String] = []
+        try box.manager.install(.vcrun2022, bottle: "games",
+                                downloader: ComponentDownloader(cache: box.root.appendingPathComponent("cache"),
+                                                                fetch: server.fetch)) { steps.append($0) }
+        expectTrue(box.manager.isInstalled(.vcrun2022, bottle: "games"))
+        let bottleDir = box.paths.bottleDirectory("games")
+        let calls = box.read(bottleDir.appendingPathComponent("installer.calls")).split(separator: "\n")
+        expectEqual(calls.count, 2, "в 64-битную бутылку ставятся обе разрядности")
+        expectTrue(calls[0].hasSuffix("VC_redist.x86.exe /install /quiet /norestart"), String(calls[0]))
+        expectTrue(calls[0].hasPrefix("Z:\\"), "путь передаётся как путь Windows")
+        expectTrue(box.read(bottleDir.appendingPathComponent("reg.calls")).hasPrefix("reg import Z:\\"))
+        expectFalse(FileManager.default.fileExists(atPath: bottleDir.appendingPathComponent("vcrun2022-overrides.reg").path),
+                    "временный файл реестра убран")
+        expectEqual(steps.count, 5)
+        expectTrue(steps[0].hasPrefix("Скачиваю VC_redist.x86.exe"), steps[0])
+        let fm = FileManager.default
+        expectTrue(fm.fileExists(atPath: system32.appendingPathComponent("msvcp140.dll.wine-stub").path),
+                   "заменённая заглушка сохранена рядом")
+        expectEqual(try Data(contentsOf: system32.appendingPathComponent("vcamp140.dll")), Self.wineStub,
+                    "заглушка, вместо которой ничего не встало, возвращена")
+        expectFalse(fm.fileExists(atPath: system32.appendingPathComponent("vcamp140.dll.wine-stub").path))
+        let logs = try FileManager.default.contentsOfDirectory(atPath: box.paths.logs("games").path)
+        expectTrue(logs.contains { $0.hasPrefix("vcrun2022-") }, "у установки свой лог")
+    }
+
+    @Test func testAlreadyRegisteredPackageIsRepaired() throws {
+        let box = try Sandbox()
+        try box.addRuntime(.crossover)
+        try box.addDXVK()
+        try box.manager.create(name: "games", runtimeID: "crossover")
+        let bottleDir = box.paths.bottleDirectory("games")
+        try box.write("", to: bottleDir.appendingPathComponent("installer.registered"))
+        let content = PEBuilder.make(is64Bit: false)
+        let server = FakeServer(content: content, finalURL: FakeServer.microsoft(for: content))
+        try box.manager.install(.vcrun2022, bottle: "games",
+                                downloader: ComponentDownloader(cache: box.root.appendingPathComponent("cache"),
+                                                                fetch: server.fetch))
+        expectTrue(box.manager.isInstalled(.vcrun2022, bottle: "games"))
+        let calls = box.read(bottleDir.appendingPathComponent("installer.calls")).split(separator: "\n").map(String.init)
+        expectEqual(calls.map { $0.split(separator: " ")[1] }, ["/install", "/repair", "/install", "/repair"])
+    }
+
+    @Test func testFailedInstallerIsReported() throws {
+        let box = try Sandbox()
+        try box.addRuntime(.crossover)
+        try box.addDXVK()
+        try box.manager.create(name: "games", runtimeID: "crossover")
+        try box.write("1603", to: box.paths.bottleDirectory("games").appendingPathComponent("installer.exit"))
+        try Self.wineStub.write(to: box.paths.prefix("games").appendingPathComponent("drive_c/windows/syswow64/msvcp140.dll"))
+        let content = PEBuilder.make(is64Bit: false)
+        let server = FakeServer(content: content, finalURL: FakeServer.microsoft(for: content))
+        do {
+            try box.manager.install(.vcrun2022, bottle: "games",
+                                    downloader: ComponentDownloader(cache: box.root.appendingPathComponent("cache"),
+                                                                    fetch: server.fetch))
+            Issue.record("установка с кодом 1603 должна считаться неудачной")
+        } catch let error as ComponentError {
+            guard case .installerFailed(let name, let code, _) = error else { Issue.record("\(error)"); return }
+            expectEqual(name, "VC_redist.x86.exe")
+            expectEqual(code, 1603 & 0xFF, "до macOS доходят младшие 8 бит кода Windows")
+        }
+        expectFalse(box.manager.isInstalled(.vcrun2022, bottle: "games"))
+        let stub = box.paths.prefix("games").appendingPathComponent("drive_c/windows/syswow64/msvcp140.dll")
+        expectEqual(try Data(contentsOf: stub), Self.wineStub, "после неудачи заглушка Wine на месте")
+    }
+
+    @Test func testRebootAndNewerVersionCodesCountAsSuccess() throws {
+        let vc = WindowsComponent.vcrun2022
+        expectTrue(vc.isSuccess(exitCode: 0))
+        expectTrue(vc.isSuccess(exitCode: 3010 & 0xFF), "3010 — нужна перезагрузка")
+        expectTrue(vc.isSuccess(exitCode: 1638 & 0xFF), "1638 — уже стоит более новая версия")
+        expectFalse(vc.isSuccess(exitCode: 1603 & 0xFF))
+        expectFalse(vc.isSuccess(exitCode: 1))
+
+        // Поддельный установщик завершается с кодом 3010: установка продолжается.
+        let box = try Sandbox()
+        try box.addRuntime(.crossover)
+        try box.addDXVK()
+        try box.manager.create(name: "games", runtimeID: "crossover")
+        try box.write("3010", to: box.paths.bottleDirectory("games").appendingPathComponent("installer.exit"))
+        let content = PEBuilder.make(is64Bit: false)
+        let server = FakeServer(content: content, finalURL: FakeServer.microsoft(for: content))
+        let downloader = ComponentDownloader(cache: box.root.appendingPathComponent("cache"), fetch: server.fetch)
+        let error = try unwrap(expectThrowsError(try box.manager.install(.vcrun2022, bottle: "games", downloader: downloader)))
+        guard case .notInstalled = error else { Issue.record("\(error)"); return }
+        let calls = box.read(box.paths.bottleDirectory("games").appendingPathComponent("installer.calls"))
+        expectEqual(calls.split(separator: "\n").count, 4, "после кода 3010 установка продолжается: восстановление и вторая разрядность")
+    }
+
+    @Test func testRegistryFileFormat() {
+        let text = BottleManager.overridesRegistry(["msvcp140", "vcruntime140"])
+        expectEqual(text, "REGEDIT4\r\n\r\n[HKEY_CURRENT_USER\\Software\\Wine\\DllOverrides]\r\n"
+                    + "\"msvcp140\"=\"native,builtin\"\r\n\"vcruntime140\"=\"native,builtin\"\r\n")
+        expectFalse(WindowsComponent.vcrun2022.overrides.contains("ucrtbase"))
+    }
+
+    static let wineStub = Data("MZ".utf8) + Data(repeating: 0, count: 62)
+        + Data("Wine builtin DLL".utf8) + Data(repeating: 0, count: 32)
+
+    @Test func testWineStubIsNotNative() throws {
+        let box = try Sandbox()
+        let stub = box.root.appendingPathComponent("stub.dll")
+        try Self.wineStub.write(to: stub)
+        expectFalse(WinePrefixFiles.isNativeLibrary(stub))
+        let real = box.root.appendingPathComponent("real.dll")
+        try PEBuilder.make().write(to: real)
+        expectTrue(WinePrefixFiles.isNativeLibrary(real))
+        expectFalse(WinePrefixFiles.isNativeLibrary(box.root.appendingPathComponent("missing.dll")))
     }
 }

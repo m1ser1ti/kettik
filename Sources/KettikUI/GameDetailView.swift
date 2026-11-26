@@ -14,6 +14,7 @@ struct GameDetailView: View {
     @State private var showPicker = false
     @State private var confirmDelete = false
     @State private var reportCopied = false
+    @State private var pendingComponent: WindowsComponent?
 
     init(profile: GameProfile) {
         profileID = profile.id
@@ -28,6 +29,10 @@ struct GameDetailView: View {
     private var usesDXVK: Bool { bottle?.graphics == .dxvk }
     private var syncSupport: SyncSupport { model.syncSupport(forBottle: draft.bottle) }
     private var diagnoses: [Diagnosis] { LogDiagnostics.diagnose(logText) }
+    /// Чего из того, что Kettik ставит сам, не хватает игре и ещё нет в её бутылке.
+    private var missingComponents: [WindowsComponent] {
+        LogDiagnostics.neededComponents(logText).filter { !model.hasComponent($0, bottle: draft.bottle) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -173,6 +178,14 @@ struct GameDetailView: View {
                     Text(item.advice).font(.callout).foregroundStyle(.secondary)
                 }
             }
+            if bottle != nil {
+                ForEach(missingComponents, id: \.id) { component in
+                    Button("Установить \(component.displayName) в бутылку «\(draft.bottle)»…") {
+                        pendingComponent = component
+                    }
+                    .disabled(model.busy != nil || isRunning)
+                }
+            }
             ScrollView {
                 Text(logText.isEmpty ? "Лог появится после первого запуска." : logText)
                     .font(.system(.caption, design: .monospaced))
@@ -184,6 +197,17 @@ struct GameDetailView: View {
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
         }
         .padding(12)
+        .confirmationDialog(
+            "Установить \(pendingComponent?.displayName ?? "")?",
+            isPresented: Binding(get: { pendingComponent != nil }, set: { if !$0 { pendingComponent = nil } }),
+            presenting: pendingComponent
+        ) { component in
+            Button("Скачать и установить") {
+                Task { await model.install(component, bottle: draft.bottle) }
+            }
+        } message: { component in
+            Text(AppModel.installPrompt(component, bottle: draft.bottle))
+        }
     }
 
     /// Пока игра запущена, раз в секунду перечитывает конец лога; после завершения читает его последний раз.

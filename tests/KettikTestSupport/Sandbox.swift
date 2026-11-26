@@ -27,6 +27,18 @@ public final class Sandbox {
         printf '%s\\n' "$*" >> "$(dirname "$WINEPREFIX")/msiexec.calls"
         case "$*" in *winemono-support.msi*) mkdir -p "$WINEPREFIX/drive_c/windows/Microsoft.NET" ;; esac
         exit 0 ;;
+      *VC_redist.x86.exe|*VC_redist.x64.exe)
+        printf '%s\\n' "$*" >> "$(dirname "$WINEPREFIX")/installer.calls"
+        code="$(dirname "$WINEPREFIX")/installer.exit"
+        [ -f "$code" ] && exit "$(cat "$code")"
+        # Как у настоящего MSI: повторный /install уже записанного пакета ничего не делает.
+        registered="$(dirname "$WINEPREFIX")/installer.registered"
+        case "$2" in /install) [ -f "$registered" ] && exit 0 ;; esac
+        dir=system32
+        case "$1" in *x86.exe) [ -d "$WINEPREFIX/drive_c/windows/syswow64" ] && dir=syswow64 ;; esac
+        printf 'MZ%062d' 0 > "$WINEPREFIX/drive_c/windows/$dir/msvcp140.dll"
+        exit 0 ;;
+      reg) printf '%s\\n' "$*" >> "$(dirname "$WINEPREFIX")/reg.calls"; exit 0 ;;
       sleep) exec sleep "$2" ;;
       fail) echo boom >&2; exit 7 ;;
       linger) (sleep 3 &) ; echo quick; exit 0 ;;

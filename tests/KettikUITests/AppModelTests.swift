@@ -35,6 +35,39 @@ import Testing
         expectNil(model.selection)
     }
 
+    @Test func testInstallVisualCppMarksBottle() async throws {
+        let (model, box) = try await makeModel()
+        let installer = PEBuilder.make(is64Bit: false)
+        let sample = box.root.appendingPathComponent("sample.exe")
+        try installer.write(to: sample)
+        let sum = try ComponentDownloader.sha256(of: sample)
+        model.componentDownloader = ComponentDownloader(cache: box.root.appendingPathComponent("cache")) { url in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("fake-\(UUID().uuidString)")
+            try installer.write(to: file)
+            return (file, URL(string: "https://download.visualstudio.microsoft.com/download/pr/1/\(sum)/\(url.lastPathComponent)")!)
+        }
+        expectFalse(model.hasComponent(.vcrun2022, bottle: "main"))
+        expectTrue(AppModel.installPrompt(.vcrun2022, bottle: "main").contains("с сайта Microsoft"))
+
+        let installed = await model.install(.vcrun2022, bottle: "main")
+        expectTrue(installed, model.errorMessage ?? "")
+        expectTrue(model.hasComponent(.vcrun2022, bottle: "main"))
+        expectNil(model.busy)
+        expectNil(model.errorMessage)
+    }
+
+    @Test func testInstallFailureIsShown() async throws {
+        let (model, box) = try await makeModel()
+        model.componentDownloader = ComponentDownloader(cache: box.root.appendingPathComponent("cache")) { _ in
+            throw ComponentError.downloadFailed("нет сети")
+        }
+        let installed = await model.install(.vcrun2022, bottle: "main")
+        expectFalse(installed)
+        expectEqual(model.errorMessage, "Не удалось скачать установщик: нет сети")
+        expectFalse(model.hasComponent(.vcrun2022, bottle: "main"))
+        expectNil(model.busy)
+    }
+
     @Test func testCreateBottleReportsErrors() async throws {
         let (model, _) = try await makeModel()
         expectEqual(model.bottles.map(\.name), ["main"])
