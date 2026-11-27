@@ -1,8 +1,8 @@
-// Проверки для тестов на Swift Testing.
+// Assertions for Swift Testing tests.
 //
-// Swift Testing входит в Command Line Tools, поэтому тесты запускаются без Xcode
-// (см. scripts/test.sh). Обычный `swift build` путь к этой библиотеке не знает,
-// поэтому файл компилируется только там, где она доступна.
+// Swift Testing ships with the Command Line Tools, so tests run without Xcode
+// (see scripts/test.sh). A plain `swift build` doesn't know the path to this library,
+// so this file is compiled only where it is available.
 #if canImport(Testing)
 import Foundation
 import Testing
@@ -15,7 +15,7 @@ private func evaluate<T>(_ expression: () throws -> T, _ location: SourceLocatio
     do {
         return try expression()
     } catch {
-        Issue.record(Comment(rawValue: "выражение бросило ошибку: \(error)"), sourceLocation: location)
+        Issue.record(Comment(rawValue: "the expression threw an error: \(error)"), sourceLocation: location)
         return nil
     }
 }
@@ -23,62 +23,62 @@ private func evaluate<T>(_ expression: () throws -> T, _ location: SourceLocatio
 public func expectTrue(_ value: @autoclosure () throws -> Bool, _ message: @autoclosure () -> String = "",
                        sourceLocation: SourceLocation = #_sourceLocation) {
     guard let value = evaluate(value, sourceLocation) else { return }
-    if !value { fail("ожидалось true", message(), sourceLocation) }
+    if !value { fail("expected true", message(), sourceLocation) }
 }
 
 public func expectFalse(_ value: @autoclosure () throws -> Bool, _ message: @autoclosure () -> String = "",
                         sourceLocation: SourceLocation = #_sourceLocation) {
     guard let value = evaluate(value, sourceLocation) else { return }
-    if value { fail("ожидалось false", message(), sourceLocation) }
+    if value { fail("expected false", message(), sourceLocation) }
 }
 
 public func expectEqual<T: Equatable>(_ actual: @autoclosure () throws -> T, _ expected: @autoclosure () throws -> T,
                                       _ message: @autoclosure () -> String = "",
                                       sourceLocation: SourceLocation = #_sourceLocation) {
     guard let actual = evaluate(actual, sourceLocation), let expected = evaluate(expected, sourceLocation) else { return }
-    if actual != expected { fail("получено \(actual), ожидалось \(expected)", message(), sourceLocation) }
+    if actual != expected { fail("got \(actual), expected \(expected)", message(), sourceLocation) }
 }
 
 public func expectNotEqual<T: Equatable>(_ actual: @autoclosure () throws -> T, _ other: @autoclosure () throws -> T,
                                          _ message: @autoclosure () -> String = "",
                                          sourceLocation: SourceLocation = #_sourceLocation) {
     guard let actual = evaluate(actual, sourceLocation), let other = evaluate(other, sourceLocation) else { return }
-    if actual == other { fail("значения совпали: \(actual)", message(), sourceLocation) }
+    if actual == other { fail("values are equal: \(actual)", message(), sourceLocation) }
 }
 
 public func expectLess<T: Comparable>(_ actual: @autoclosure () throws -> T, _ limit: @autoclosure () throws -> T,
                                       _ message: @autoclosure () -> String = "",
                                       sourceLocation: SourceLocation = #_sourceLocation) {
     guard let actual = evaluate(actual, sourceLocation), let limit = evaluate(limit, sourceLocation) else { return }
-    if !(actual < limit) { fail("\(actual) не меньше \(limit)", message(), sourceLocation) }
+    if !(actual < limit) { fail("\(actual) is not less than \(limit)", message(), sourceLocation) }
 }
 
 public func expectLessOrEqual<T: Comparable>(_ actual: @autoclosure () throws -> T, _ limit: @autoclosure () throws -> T,
                                              _ message: @autoclosure () -> String = "",
                                              sourceLocation: SourceLocation = #_sourceLocation) {
     guard let actual = evaluate(actual, sourceLocation), let limit = evaluate(limit, sourceLocation) else { return }
-    if !(actual <= limit) { fail("\(actual) больше \(limit)", message(), sourceLocation) }
+    if !(actual <= limit) { fail("\(actual) is greater than \(limit)", message(), sourceLocation) }
 }
 
 public func expectNil<T>(_ value: @autoclosure () throws -> T?, _ message: @autoclosure () -> String = "",
                          sourceLocation: SourceLocation = #_sourceLocation) {
     guard let value = evaluate(value, sourceLocation) else { return }
-    if let value { fail("ожидалось nil, получено \(value)", message(), sourceLocation) }
+    if let value { fail("expected nil, got \(value)", message(), sourceLocation) }
 }
 
 public func expectNotNil<T>(_ value: @autoclosure () throws -> T?, _ message: @autoclosure () -> String = "",
                             sourceLocation: SourceLocation = #_sourceLocation) {
     guard let value = evaluate(value, sourceLocation) else { return }
-    if value == nil { fail("ожидалось значение, получено nil", message(), sourceLocation) }
+    if value == nil { fail("expected a value, got nil", message(), sourceLocation) }
 }
 
-/// Проверяет, что выражение бросает ошибку; ошибку можно разобрать в замыкании.
+/// Checks that the expression throws; the error can be inspected in the closure.
 public func expectThrows<T>(_ expression: @autoclosure () throws -> T, _ message: @autoclosure () -> String = "",
                             sourceLocation: SourceLocation = #_sourceLocation,
                             _ handler: (Error) -> Void = { _ in }) {
     do {
         _ = try expression()
-        fail("ожидалась ошибка, но выражение выполнилось", message(), sourceLocation)
+        fail("expected an error, but the expression succeeded", message(), sourceLocation)
     } catch {
         handler(error)
     }
@@ -89,7 +89,7 @@ public func expectNoThrow<T>(_ expression: @autoclosure () throws -> T, _ messag
     do {
         _ = try expression()
     } catch {
-        fail("выражение бросило ошибку: \(error)", message(), sourceLocation)
+        fail("the expression threw an error: \(error)", message(), sourceLocation)
     }
 }
 
@@ -97,16 +97,16 @@ public struct UnwrapFailed: Error, CustomStringConvertible {
     public let description: String
 }
 
-/// Возвращает значение или останавливает тест, если его нет.
+/// Returns the value or stops the test if there is none.
 public func unwrap<T>(_ value: @autoclosure () throws -> T?, _ message: @autoclosure () -> String = "",
                       sourceLocation: SourceLocation = #_sourceLocation) throws -> T {
     if let value = try value() { return value }
     let text = message()
-    fail("ожидалось значение, получено nil", text, sourceLocation)
-    throw UnwrapFailed(description: text.isEmpty ? "значение отсутствует" : text)
+    fail("expected a value, got nil", text, sourceLocation)
+    throw UnwrapFailed(description: text.isEmpty ? "value is missing" : text)
 }
 
-/// Флаг, который можно выставить из другого потока (например, из обработчика таймаута).
+/// A flag that can be set from another thread (for example, from a timeout handler).
 public final class Flag: @unchecked Sendable {
     private let lock = NSLock()
     private var raised = false
@@ -125,7 +125,7 @@ public final class Flag: @unchecked Sendable {
         return raised
     }
 
-    /// Ждёт флаг не дольше `timeout` секунд.
+    /// Waits for the flag for at most `timeout` seconds.
     public func wait(timeout: TimeInterval) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while !isRaised, Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }

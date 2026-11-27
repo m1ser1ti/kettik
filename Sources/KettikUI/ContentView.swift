@@ -1,7 +1,7 @@
 import KettikCore
 import SwiftUI
 
-/// Главное окно: слева список игр, справа настройки и лог выбранной игры.
+/// Main window: the game list on the left, settings and log of the selected game on the right.
 public struct ContentView: View {
     @EnvironmentObject private var model: AppModel
     @State private var showAddGame = false
@@ -21,42 +21,42 @@ public struct ContentView: View {
             .overlay {
                 if model.profiles.isEmpty {
                     ContentUnavailableView(
-                        "Игр пока нет", systemImage: "gamecontroller",
-                        description: Text("Нажми «+», чтобы добавить Windows-игру"))
+                        "No games yet", systemImage: "gamecontroller",
+                        description: Text("Press “+” to add a Windows game"))
                 }
             }
             .toolbar {
                 ToolbarItem {
-                    Button { showAddGame = true } label: { Label("Добавить игру", systemImage: "plus") }
-                        .help("Добавить игру")
+                    Button { showAddGame = true } label: { Label("Add Game", systemImage: "plus") }
+                        .help("Add Game")
                 }
             }
         } detail: {
             if model.runtimes.isEmpty {
                 ContentUnavailableView(
-                    "Wine не найден", systemImage: "exclamationmark.triangle",
-                    description: Text("Сборки Wine ожидаются в одном из каталогов:\n"
+                    "Wine not found", systemImage: "exclamationmark.triangle",
+                    description: Text("Wine builds are expected in one of these directories:\n"
                         + model.manager.locator.toolsDirectories.map(\.path).joined(separator: "\n")))
             } else if let id = model.selection, let profile = model.profile(id) {
                 GameDetailView(profile: profile).id(id)
             } else {
-                ContentUnavailableView("Выбери игру", systemImage: "gamecontroller",
-                                       description: Text("Или добавь новую кнопкой «+»"))
+                ContentUnavailableView("Choose a game", systemImage: "gamecontroller",
+                                       description: Text("Or add a new one with the “+” button"))
             }
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button { showBottles = true } label: { Label("Бутылки", systemImage: "shippingbox") }
-                    .help("Бутылки — отдельные Windows-окружения для игр")
+                Button { showBottles = true } label: { Label("Bottles", systemImage: "shippingbox") }
+                    .help("Bottles are separate Windows environments for games")
             }
         }
         .sheet(isPresented: $showAddGame) { AddGameSheet(showBottles: $showBottles) }
         .sheet(isPresented: $showBottles) { BottlesSheet() }
-        .alert("Не получилось", isPresented: Binding(
+        .alert("Something went wrong", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } })
         ) {
-            Button("Понятно", role: .cancel) {}
+            Button("OK", role: .cancel) {}
         } message: {
             Text(model.errorMessage ?? "")
         }
@@ -92,7 +92,7 @@ struct GameRow: View {
     }
 }
 
-/// Окно добавления игры: название, файл .exe и бутылка.
+/// Add game sheet: name, .exe file and bottle.
 struct AddGameSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -105,11 +105,11 @@ struct AddGameSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Добавить игру").font(.title2.bold())
+            Text("Add Game").font(.title2.bold())
             if model.bottles.isEmpty {
-                Text("Сначала нужна бутылка — отдельное Windows-окружение, в котором будет жить игра.")
+                Text("You need a bottle first — a separate Windows environment the game will live in.")
                     .foregroundStyle(.secondary)
-                Button("Создать бутылку «main»") {
+                Button("Create Bottle “main”") {
                     Task {
                         guard let runtime = model.runtimes.first else { return }
                         if await model.createBottle(name: "main", runtimeID: runtime.id) { bottle = "main" }
@@ -118,16 +118,16 @@ struct AddGameSheet: View {
                 .disabled(model.busy != nil || model.runtimes.isEmpty)
             } else {
                 Form {
-                    LabeledContent("Файл .exe") {
+                    LabeledContent(".exe File") {
                         HStack {
-                            Text(executable.isEmpty ? "не выбран" : executable)
+                            Text(executable.isEmpty ? "not selected" : executable)
                                 .lineLimit(1).truncationMode(.middle)
                                 .foregroundStyle(executable.isEmpty ? .secondary : .primary)
-                            Button("Выбрать…") { showPicker = true }
+                            Button("Choose…") { showPicker = true }
                         }
                     }
-                    TextField("Название", text: $name)
-                    Picker("Бутылка", selection: $bottle) {
+                    TextField("Name", text: $name)
+                    Picker("Bottle", selection: $bottle) {
                         ForEach(model.bottles) { item in
                             Text("\(item.name) — \(item.graphics.displayName)").tag(item.name)
                         }
@@ -141,8 +141,8 @@ struct AddGameSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Отмена", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Добавить") {
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Add") {
                     if model.addGame(name: name, executable: executable, bottle: bottle) != nil { dismiss() }
                 }
                 .keyboardShortcut(.defaultAction)
@@ -165,7 +165,7 @@ struct AddGameSheet: View {
     }
 }
 
-/// Окно управления бутылками: список, создание и удаление.
+/// Bottle management sheet: list, creation and deletion.
 struct BottlesSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -180,12 +180,12 @@ struct BottlesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Бутылки").font(.title2.bold())
-            Text("Бутылка — отдельное Windows-окружение. В одной бутылке может жить несколько игр.")
+            Text("Bottles").font(.title2.bold())
+            Text("A bottle is a separate Windows environment. One bottle can host several games.")
                 .foregroundStyle(.secondary)
 
             if model.bottles.isEmpty {
-                Text("Бутылок пока нет").foregroundStyle(.secondary)
+                Text("No bottles yet").foregroundStyle(.secondary)
             } else {
                 VStack(spacing: 0) {
                     ForEach(model.bottles) { bottle in
@@ -196,17 +196,17 @@ struct BottlesSheet: View {
                                 Text("\(bottle.runtimeID) · \(bottle.graphics.displayName)")
                                     .font(.caption).foregroundStyle(.secondary)
                                 if model.hasComponent(.vcrun2022, bottle: bottle.name) {
-                                    Label("\(WindowsComponent.vcrun2022.displayName) установлен", systemImage: "checkmark")
+                                    Label("\(WindowsComponent.vcrun2022.displayName) installed", systemImage: "checkmark")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                             Spacer()
                             if !model.hasComponent(.vcrun2022, bottle: bottle.name) {
-                                Button("Установить Visual C++…") { pendingInstall = bottle }
+                                Button("Install Visual C++…") { pendingInstall = bottle }
                                     .disabled(model.busy != nil)
-                                    .help("Библиотеки Visual C++ 2015–2022 нужны большинству игр. Официальный установщик Microsoft")
+                                    .help("Most games need the Visual C++ 2015–2022 libraries. Official Microsoft installer")
                             }
-                            Button("Удалить…", role: .destructive) { pendingDelete = bottle }
+                            Button("Delete…", role: .destructive) { pendingDelete = bottle }
                                 .disabled(model.busy != nil)
                         }
                         .padding(.vertical, 6)
@@ -214,11 +214,11 @@ struct BottlesSheet: View {
                     }
                 }
                 .confirmationDialog(
-                    "Установить \(WindowsComponent.vcrun2022.displayName) в «\(pendingInstall?.name ?? "")»?",
+                    "Install \(WindowsComponent.vcrun2022.displayName) into “\(pendingInstall?.name ?? "")”?",
                     isPresented: Binding(get: { pendingInstall != nil }, set: { if !$0 { pendingInstall = nil } }),
                     presenting: pendingInstall
                 ) { bottle in
-                    Button("Скачать и установить") {
+                    Button("Download and Install") {
                         Task { await model.install(.vcrun2022, bottle: bottle.name) }
                     }
                 } message: { bottle in
@@ -227,12 +227,12 @@ struct BottlesSheet: View {
             }
 
             Form {
-                Section("Новая бутылка") {
-                    TextField("Имя (латиница, цифры, дефис)", text: $name)
-                    Picker("Сборка Wine", selection: $runtimeID) {
+                Section("New Bottle") {
+                    TextField("Name (Latin letters, digits, hyphen)", text: $name)
+                    Picker("Wine Build", selection: $runtimeID) {
                         ForEach(model.runtimes) { Text($0.kind.displayName).tag($0.id) }
                     }
-                    Picker("Графика", selection: $graphics) {
+                    Picker("Graphics", selection: $graphics) {
                         ForEach(options, id: \.self) { Text($0.displayName).tag($0) }
                     }
                 }
@@ -241,14 +241,14 @@ struct BottlesSheet: View {
             .scrollDisabled(true)
 
             HStack {
-                Button("Создать") {
+                Button("Create") {
                     Task {
                         if await model.createBottle(name: name, runtimeID: runtimeID, graphics: graphics) { name = "" }
                     }
                 }
                 .disabled(name.isEmpty || runtime == nil || model.busy != nil)
                 Spacer()
-                Button("Готово") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)
@@ -261,15 +261,15 @@ struct BottlesSheet: View {
             if !options.contains(graphics), let first = options.first { graphics = first }
         }
         .confirmationDialog(
-            "Удалить бутылку «\(pendingDelete?.name ?? "")»?",
+            "Delete bottle “\(pendingDelete?.name ?? "")”?",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
             presenting: pendingDelete
         ) { bottle in
-            Button("Удалить навсегда", role: .destructive) {
+            Button("Delete Permanently", role: .destructive) {
                 Task { await model.deleteBottle(bottle.name) }
             }
         } message: { _ in
-            Text("Удалится всё, что установлено в бутылку: игры, сохранения, настройки. Профили этих игр тоже исчезнут. Отменить это нельзя.")
+            Text("Everything installed in the bottle will be deleted: games, saves, settings. The profiles of these games will be removed too. This can't be undone.")
         }
     }
 }

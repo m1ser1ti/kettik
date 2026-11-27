@@ -3,12 +3,12 @@ import Foundation
 public struct RunResult: Equatable, Sendable {
     public let exitCode: Int32
     public let timedOut: Bool
-    /// Стандартный вывод программы. Вывод ошибок и сообщения Wine уходят в `logFile`.
+    /// The program's standard output. Errors and Wine messages go to `logFile`.
     public let stdout: String
     public let logFile: URL
 }
 
-/// Потокобезопасное хранилище для значения, которое меняется из фонового потока.
+/// Thread-safe storage for a value that changes on a background thread.
 final class Locked<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private var value: Value
@@ -22,19 +22,19 @@ final class Locked<Value>: @unchecked Sendable {
     }
 }
 
-/// Запускает процесс по плану, ждёт завершения, собирает вывод и пишет лог.
+/// Runs a process from a plan, waits for it to finish, collects output and writes the log.
 public struct WineRunner: Sendable {
     public init() {}
 
-    /// Файл со стандартным выводом программы: лежит рядом с логом, расширение `.out`.
+    /// File with the program's standard output: next to the log, with the `.out` extension.
     public static func stdoutFile(for logFile: URL) -> URL {
         logFile.deletingPathExtension().appendingPathExtension("out")
     }
 
     /// - Parameters:
-    ///   - timeout: через сколько секунд принудительно остановить процесс; `nil` — ждать сколько угодно.
-    ///   - onStart: вызывается сразу после старта с работающим процессом (чтобы его можно было остановить извне).
-    ///   - onTimeout: вызывается после остановки по таймауту (например, чтобы завершить wineserver).
+    ///   - timeout: how many seconds to wait before force-stopping the process; `nil` waits forever.
+    ///   - onStart: called right after start with the running process (so it can be stopped from outside).
+    ///   - onTimeout: called after a timeout stop (for example, to shut down wineserver).
     public func run(
         _ plan: LaunchPlan, timeout: TimeInterval? = nil,
         onStart: ((Process) -> Void)? = nil, onTimeout: (() -> Void)? = nil
@@ -42,9 +42,9 @@ public struct WineRunner: Sendable {
         let fm = FileManager.default
         try fm.createDirectory(at: plan.logFile.deletingLastPathComponent(), withIntermediateDirectories: true)
 
-        // Вывод пишется в файлы, а не в канал: фоновые процессы Wine (wineserver, services.exe)
-        // наследуют канал и держат его открытым после выхода программы, из-за чего чтение
-        // «до конца» зависало бы.
+        // Output goes to files, not a pipe: background Wine processes (wineserver, services.exe)
+        // inherit the pipe and keep it open after the program exits, so reading it
+        // "to the end" would hang.
         let outFile = Self.stdoutFile(for: plan.logFile)
         fm.createFile(atPath: plan.logFile.path, contents: nil)
         fm.createFile(atPath: outFile.path, contents: nil)
@@ -83,8 +83,8 @@ public struct WineRunner: Sendable {
 
         process.waitUntilExit()
         timer?.cancel()
-        // Таймер останавливает процесс и только потом вызывает onTimeout. Дожидаемся его,
-        // чтобы к возврату из функции остановка Wine уже была выполнена.
+        // The timer stops the process and only then calls onTimeout. Wait for it so that
+        // Wine is already stopped by the time this function returns.
         if timedOut.withValue({ $0 }) { timer?.wait() }
 
         let data = (try? Data(contentsOf: outFile)) ?? Data()
@@ -95,8 +95,8 @@ public struct WineRunner: Sendable {
             logFile: plan.logFile)
     }
 
-    /// Ждёт, пока сервер Wine бутылки завершится сам (он живёт несколько секунд после последней программы).
-    /// - Returns: `true`, если сервера нет или он завершился за `timeout`; `false`, если он всё ещё работает.
+    /// Waits for the bottle's Wine server to exit on its own (it lingers a few seconds after the last program).
+    /// - Returns: `true` if there is no server or it exited within `timeout`; `false` if it is still running.
     public func wineserverExits(runtime: Runtime, prefix: URL, within timeout: TimeInterval) -> Bool {
         let process = Process()
         process.executableURL = runtime.wineserver
@@ -113,7 +113,7 @@ public struct WineRunner: Sendable {
         return false
     }
 
-    /// Выполняет `wineserver` с заданными аргументами для бутылки и ждёт завершения.
+    /// Runs `wineserver` with the given arguments for a bottle and waits for it to finish.
     @discardableResult
     public func wineserver(_ arguments: [String], runtime: Runtime, prefix: URL) -> Int32 {
         let process = Process()

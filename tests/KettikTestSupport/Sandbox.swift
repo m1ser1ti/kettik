@@ -1,8 +1,8 @@
 import Foundation
 import KettikCore
 
-/// Временный каталог с поддельным деревом инструментов: вместо Wine — shell-скрипты.
-/// Это позволяет проверять логику лаунчера быстро и без настоящего Wine.
+/// A temporary directory with a fake tools tree: shell scripts instead of Wine.
+/// This lets the launcher logic be tested quickly and without a real Wine.
 public final class Sandbox {
     public let root: URL
     public let tools: URL
@@ -13,7 +13,7 @@ public final class Sandbox {
     case "$1" in
       --version) echo "wine-9.9 (Fake Toolkit 1.1)"; exit 0 ;;
       */bench_test.exe)
-        echo "INFO  Видеоадаптер: Fake"
+        echo "INFO  Video adapter: Fake"
         echo "BENCH avg_fps=60.50"; echo "BENCH low1_fps=45.25"; echo "BENCH work_ms_avg=10.000"
         echo "BENCH window_fps=61.0,60.0"; echo "BENCH esync=$WINEESYNC"; echo "BENCH msync=$WINEMSYNC"; echo "BENCH args=$*"
         echo "RESULT PASS"; exit 0 ;;
@@ -31,7 +31,7 @@ public final class Sandbox {
         printf '%s\\n' "$*" >> "$(dirname "$WINEPREFIX")/installer.calls"
         code="$(dirname "$WINEPREFIX")/installer.exit"
         [ -f "$code" ] && exit "$(cat "$code")"
-        # Как у настоящего MSI: повторный /install уже записанного пакета ничего не делает.
+        # Like a real MSI: repeating /install for an already registered package does nothing.
         registered="$(dirname "$WINEPREFIX")/installer.registered"
         case "$2" in /install) [ -f "$registered" ] && exit 0 ;; esac
         dir=system32
@@ -74,14 +74,14 @@ public final class Sandbox {
         }
     }
 
-    /// Поддельный Wine, у которого инициализация бутылки зависает.
+    /// Fake Wine whose bottle initialization hangs.
     public static let hangingWine = """
     #!/bin/sh
     case "$1" in wineboot) exec sleep 60 ;; esac
     exit 0
     """
 
-    /// Сервер, который «занят»: на `--wait` не отвечает, как настоящий при работающей программе.
+    /// A "busy" server: doesn't answer `--wait`, like a real one while a program is running.
     public static let busyWineserver = """
     #!/bin/sh
     # WINEESYNC WINEMSYNC
@@ -90,13 +90,13 @@ public final class Sandbox {
     exit 0
     """
 
-    /// Путь к поддельному серверу Wine сборки: тест может подменить его содержимое.
+    /// Path to the build's fake Wine server: a test can replace its contents.
     public func wineserverFile(_ kind: RuntimeKind) -> URL {
         tools.appendingPathComponent(RuntimeLocator.knownRoots.first { $0.0 == kind }!.1)
             .appendingPathComponent("bin/wineserver")
     }
 
-    /// - Parameter sync: сборка «умеет» ESync и MSync (в файле сервера есть имена этих переменных).
+    /// - Parameter sync: the build "supports" ESync and MSync (the server file contains those variable names).
     public func addRuntime(_ kind: RuntimeKind, wineName: String = "wine", d3dMetal: Bool = false,
                            script: String = Sandbox.fakeWine, sync: Bool = false) throws {
         let relative = RuntimeLocator.knownRoots.first { $0.0 == kind }!.1
@@ -114,7 +114,7 @@ public final class Sandbox {
         }
     }
 
-    /// Кладёт в сборку пакет поддержки Wine Mono указанной версии.
+    /// Puts a Wine Mono support package of the given version into the build.
     public func addMono(to kind: RuntimeKind, version: String = "9.0.0") throws {
         let relative = RuntimeLocator.knownRoots.first { $0.0 == kind }!.1
         try write("msi", to: tools.appendingPathComponent(relative)

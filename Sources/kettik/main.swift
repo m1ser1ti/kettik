@@ -2,44 +2,44 @@ import Foundation
 import KettikCore
 
 let usage = """
-kettik — запуск Windows-программ на Mac через Wine
+kettik — run Windows programs on a Mac through Wine
 
-  kettik runtimes                                   найденные сборки Wine
-  kettik runtimes import                            скопировать сборки из Heroic в свой каталог
-  kettik report <профиль>                           отчёт о последнем запуске для разбора проблем
-  kettik inspect <файл.exe>                         определить DirectX, разрядность и движок игры
-                                                    и подсказать бутылку
-  kettik bottle list                                список бутылок
-  kettik bottle create <имя> [--runtime ID] [--graphics d3dmetal|dxvk|wined3d]
-  kettik bottle dotnet <имя>                        подключить .NET (Wine Mono) в старой бутылке
-  kettik bottle install <имя> vcrun2022             скачать с сайта Microsoft и тихо установить
-                                                    Visual C++ 2015–2022 (около 40 МБ)
-  kettik bottle delete <имя> --yes                  удалить бутылку со всем содержимым
-  kettik profile list                               список профилей игр
-  kettik profile add <имя> --bottle <бутылка> --exe <путь> [--hud] [--no-esync] [--msync]
+  kettik runtimes                                   detected Wine builds
+  kettik runtimes import                            copy builds from Heroic into Kettik's own folder
+  kettik report <profile>                           report on the last launch for troubleshooting
+  kettik inspect <file.exe>                         detect the game's DirectX, bitness and engine
+                                                    and suggest a bottle
+  kettik bottle list                                list bottles
+  kettik bottle create <name> [--runtime ID] [--graphics d3dmetal|dxvk|wined3d]
+  kettik bottle dotnet <name>                       add .NET (Wine Mono) to an older bottle
+  kettik bottle install <name> vcrun2022            download from Microsoft and silently install
+                                                    Visual C++ 2015–2022 (about 40 MB)
+  kettik bottle delete <name> --yes                 delete a bottle with everything in it
+  kettik profile list                               list game profiles
+  kettik profile add <name> --bottle <bottle> --exe <path> [--hud] [--no-esync] [--msync]
                            [--fps N] [--arg X]... [--env K=V]... [--override dll=n,b]...
-  kettik profile delete <имя>
-  kettik run <профиль> [--timeout сек]              запустить игру по профилю
-  kettik exec <бутылка> [--timeout сек] [--override dll=режим]... <exe> [аргументы...]
-  kettik doctor <бутылка>                           проверить, что в бутылке работают .NET, службы и
-                                                    функции Windows, нужные установщикам лаунчеров
-  kettik bench <бутылка> [--runs N] [--esync] [--msync] [--async] [--hud] [--debug X] [--env K=V]...
-                         [--override dll=режим]... [--label текст] [--cooldown сек]
-                         [--wait-cool сек] [-- параметры]
-                                                    измерить скорость: FPS, худшие кадры, время кадра,
-                                                    процессор, память, видеоядро, нагрев
-  kettik kill <бутылка>                             остановить все процессы бутылки
+  kettik profile delete <name>
+  kettik run <profile> [--timeout sec]              launch a game from its profile
+  kettik exec <bottle> [--timeout sec] [--override dll=mode]... <exe> [arguments...]
+  kettik doctor <bottle>                            check that .NET, services and the Windows
+                                                    functions launcher installers need work in the bottle
+  kettik bench <bottle> [--runs N] [--esync] [--msync] [--async] [--hud] [--debug X] [--env K=V]...
+                         [--override dll=mode]... [--label text] [--cooldown sec]
+                         [--wait-cool sec] [-- parameters]
+                                                    measure performance: FPS, worst frames, frame time,
+                                                    CPU, memory, GPU, heat
+  kettik kill <bottle>                              stop all processes in a bottle
 
-Данные лежат в $KETTIK_HOME или в ~/Library/Application Support/Kettik.
-Всё, что идёт после «--», передаётся программе как есть.
+Data lives in $KETTIK_HOME or in ~/Library/Application Support/Kettik.
+Everything after “--” is passed to the program as is.
 """
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
-    FileHandle.standardError.write(Data("Ошибка: \(message)\n".utf8))
+    FileHandle.standardError.write(Data("Error: \(message)\n".utf8))
     exit(code)
 }
 
-// Опции разбираются только до разделителя «--»; после него всё считается аргументами программы.
+// Options are parsed only up to the “--” separator; everything after it is program arguments.
 var args = Array(CommandLine.arguments.dropFirst())
 var passthrough: [String] = []
 if let separator = args.firstIndex(of: "--") {
@@ -49,7 +49,7 @@ if let separator = args.firstIndex(of: "--") {
 
 func option(_ name: String) -> String? {
     guard let i = args.firstIndex(of: name) else { return nil }
-    guard i + 1 < args.count else { fail("после \(name) нужно значение") }
+    guard i + 1 < args.count else { fail("\(name) needs a value") }
     let value = args[i + 1]
     args.removeSubrange(i...(i + 1))
     return value
@@ -68,14 +68,14 @@ func flag(_ name: String) -> Bool {
 }
 
 func positional(_ what: String) -> String {
-    guard !args.isEmpty else { fail("не указано: \(what)\n\n\(usage)", code: 2) }
+    guard !args.isEmpty else { fail("missing: \(what)\n\n\(usage)", code: 2) }
     return args.removeFirst()
 }
 
 func keyValues(_ items: [String], option: String) -> [String: String] {
     var result: [String: String] = [:]
     for item in items {
-        guard let eq = item.firstIndex(of: "=") else { fail("\(option) ожидает вид ключ=значение, получено «\(item)»") }
+        guard let eq = item.firstIndex(of: "=") else { fail("\(option) expects key=value, got “\(item)”") }
         result[String(item[..<eq])] = String(item[item.index(after: eq)...])
     }
     return result
@@ -83,14 +83,14 @@ func keyValues(_ items: [String], option: String) -> [String: String] {
 
 func timeoutOption() -> TimeInterval? {
     guard let raw = option("--timeout") else { return nil }
-    guard let seconds = TimeInterval(raw), seconds > 0 else { fail("--timeout ожидает число секунд") }
+    guard let seconds = TimeInterval(raw), seconds > 0 else { fail("--timeout expects a number of seconds") }
     return seconds
 }
 
 func report(_ result: RunResult) -> Never {
     print(result.stdout, terminator: result.stdout.hasSuffix("\n") || result.stdout.isEmpty ? "" : "\n")
-    let status = result.timedOut ? "остановлено по таймауту" : "код выхода \(result.exitCode)"
-    FileHandle.standardError.write(Data("[\(status), лог: \(result.logFile.path)]\n".utf8))
+    let status = result.timedOut ? "stopped after timeout" : "exit code \(result.exitCode)"
+    FileHandle.standardError.write(Data("[\(status), log: \(result.logFile.path)]\n".utf8))
     exit(result.timedOut ? 124 : result.exitCode)
 }
 
@@ -98,122 +98,122 @@ let manager = BottleManager()
 do {
     let upgraded = manager.enableESyncInExistingProfiles()
     if !upgraded.isEmpty {
-        FileHandle.standardError.write(Data("ESync включён в профилях: \(upgraded.joined(separator: ", "))\n".utf8))
+        FileHandle.standardError.write(Data("ESync enabled in profiles: \(upgraded.joined(separator: ", "))\n".utf8))
     }
 }
 
 do {
-    switch positional("команда") {
+    switch positional("command") {
     case "runtimes":
         if args.first == "import" {
             let source = RuntimeLocator.heroicToolsDirectory
             let destination = RuntimeLocator.ownToolsDirectory
-            FileHandle.standardError.write(Data("Копирую сборки из \(source.path)\nв \(destination.path) (несколько гигабайт)…\n".utf8))
+            FileHandle.standardError.write(Data("Copying builds from \(source.path)\nto \(destination.path) (several gigabytes)…\n".utf8))
             let items = try RuntimeImporter.importAll(from: source, to: destination)
-            if items.isEmpty { fail("в \(source.path) нет сборок Wine") }
-            for item in items { print("\(item.copied ? "скопировано" : "уже есть  ") \(item.name)") }
+            if items.isEmpty { fail("no Wine builds in \(source.path)") }
+            for item in items { print("\(item.copied ? "copied " : "present") \(item.name)") }
             break
         }
         let found = manager.locator.discover()
         if found.isEmpty {
-            fail("сборки Wine не найдены в:\n" + manager.locator.toolsDirectories.map(\.path).joined(separator: "\n"))
+            fail("no Wine builds found in:\n" + manager.locator.toolsDirectories.map(\.path).joined(separator: "\n"))
         }
         for r in found {
             let graphics = r.supportedGraphics.map(\.rawValue).joined(separator: ", ")
-            let own = r.root.path.hasPrefix(RuntimeLocator.ownToolsDirectory.path) ? "своя копия" : "из Heroic"
+            let own = r.root.path.hasPrefix(RuntimeLocator.ownToolsDirectory.path) ? "own copy" : "from Heroic"
             let versions = r.versionSummary(wine: r.wineVersion())
             let sync = [r.syncSupport.esync ? "ESync" : nil, r.syncSupport.msync ? "MSync" : nil].compactMap { $0 }
             print("\(r.id.padding(toLength: 10, withPad: " ", startingAt: 0)) \(r.kind.displayName)"
-                  + (versions.isEmpty ? "" : " — \(versions)") + "; графика: \(graphics); "
-                  + "ускорители: \(sync.isEmpty ? "нет" : sync.joined(separator: ", ")); \(own)")
+                  + (versions.isEmpty ? "" : " — \(versions)") + "; graphics: \(graphics); "
+                  + "accelerators: \(sync.isEmpty ? "none" : sync.joined(separator: ", ")); \(own)")
         }
-        print("DXVK: \(manager.locator.dxvkDirectory()?.lastPathComponent ?? "не найден")")
+        print("DXVK: \(manager.locator.dxvkDirectory()?.lastPathComponent ?? "not found")")
 
     case "report":
-        let profile = try manager.profiles.find(positional("имя профиля"))
+        let profile = try manager.profiles.find(positional("profile name"))
         print(manager.report(for: profile))
 
     case "inspect":
-        let file = URL(fileURLWithPath: positional("путь к .exe"))
+        let file = URL(fileURLWithPath: positional("path to .exe"))
         guard let info = GameInspector.inspect(executable: file) else {
-            fail("\(file.path) — не Windows-программа или файл не читается")
+            fail("\(file.path) is not a Windows program or can't be read")
         }
-        print("Игра: \(info.summary)")
-        if info.apis.count > 1 { print("Все найденные интерфейсы: \(info.apis.map(\.displayName).joined(separator: ", "))") }
-        if !info.evidence.isEmpty { print("Найдено в: \(info.evidence.joined(separator: ", "))") }
+        print("Game: \(info.summary)")
+        if info.apis.count > 1 { print("All detected APIs: \(info.apis.map(\.displayName).joined(separator: ", "))") }
+        if !info.evidence.isEmpty { print("Found in: \(info.evidence.joined(separator: ", "))") }
         let bottles = manager.bottles.list()
         if let best = GameInspector.recommendedBottle(for: info, among: bottles) {
-            print("Подходящая бутылка: \(best.name) (\(best.graphics.displayName))")
+            print("Suggested bottle: \(best.name) (\(best.graphics.displayName))")
         } else if let api = info.primaryAPI, api.preferredGraphics.isEmpty {
-            print("\(api.displayName) в любой бутылке идёт через WineD3D: бутылку можно выбрать любую")
+            print("\(api.displayName) goes through WineD3D in any bottle: any bottle will do")
         } else if info.primaryAPI != nil {
-            print("Подходящей бутылки нет: нужна графика \(info.primaryAPI!.preferredGraphics.map(\.displayName).joined(separator: " или "))")
+            print("No suitable bottle: \(info.primaryAPI!.preferredGraphics.map(\.displayName).joined(separator: " or ")) graphics needed")
         }
 
     case "bottle":
-        switch positional("подкоманда bottle") {
+        switch positional("bottle subcommand") {
         case "list":
             for b in manager.bottles.list() {
                 let extras = WindowsComponent.all.filter { manager.isInstalled($0, bottle: b.name) }.map(\.id)
                 print("\(b.name.padding(toLength: 20, withPad: " ", startingAt: 0)) \(b.runtimeID), \(b.graphics.rawValue)"
-                      + (extras.isEmpty ? "" : "; установлено: \(extras.joined(separator: ", "))"))
+                      + (extras.isEmpty ? "" : "; installed: \(extras.joined(separator: ", "))"))
             }
         case "create":
             let runtime = option("--runtime") ?? "gptk"
             let graphicsRaw = option("--graphics")
             var graphics: GraphicsBackend?
             if let graphicsRaw {
-                guard let parsed = GraphicsBackend(rawValue: graphicsRaw) else { fail("неизвестная графика «\(graphicsRaw)»") }
+                guard let parsed = GraphicsBackend(rawValue: graphicsRaw) else { fail("unknown graphics “\(graphicsRaw)”") }
                 graphics = parsed
             }
-            let name = positional("имя бутылки")
-            FileHandle.standardError.write(Data("Создаю бутылку «\(name)», это занимает около 30 секунд…\n".utf8))
+            let name = positional("bottle name")
+            FileHandle.standardError.write(Data("Creating bottle “\(name)”, this takes about 30 seconds…\n".utf8))
             let bottle = try manager.create(name: name, runtimeID: runtime, graphics: graphics)
-            print("Готово: \(bottle.name) (\(bottle.runtimeID), \(bottle.graphics.rawValue)) в \(manager.paths.bottleDirectory(name).path)")
+            print("Done: \(bottle.name) (\(bottle.runtimeID), \(bottle.graphics.rawValue)) in \(manager.paths.bottleDirectory(name).path)")
             print(manager.hasDotNet(name: name)
-                ? ".NET (Wine Mono) подключён"
-                : ".NET не подключён: установщики на .NET в этой бутылке могут не работать")
+                ? ".NET (Wine Mono) enabled"
+                : ".NET not enabled: .NET-based installers may not work in this bottle")
         case "dotnet":
-            let name = positional("имя бутылки")
-            guard try manager.addDotNet(name: name) else { fail("не удалось подключить .NET в бутылке «\(name)»") }
-            print(".NET (Wine Mono) подключён в бутылке «\(name)»")
+            let name = positional("bottle name")
+            guard try manager.addDotNet(name: name) else { fail("could not add .NET to bottle “\(name)”") }
+            print(".NET (Wine Mono) enabled in bottle “\(name)”")
         case "install":
-            let name = positional("имя бутылки")
-            let id = positional("компонент (\(WindowsComponent.all.map(\.id).joined(separator: ", ")))")
+            let name = positional("bottle name")
+            let id = positional("component (\(WindowsComponent.all.map(\.id).joined(separator: ", ")))")
             guard let component = WindowsComponent.find(id) else { throw ComponentError.unknown(id) }
             if manager.isInstalled(component, bottle: name) {
-                print("\(component.displayName) уже установлен в бутылке «\(name)»")
+                print("\(component.displayName) is already installed in bottle “\(name)”")
                 break
             }
             try manager.install(component, bottle: name) { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
-            print("\(component.displayName) установлен в бутылку «\(name)»")
+            print("\(component.displayName) installed into bottle “\(name)”")
         case "delete":
             let confirmed = flag("--yes")
-            let name = positional("имя бутылки")
+            let name = positional("bottle name")
             guard confirmed else {
-                fail("удаление необратимо и стирает всё, что установлено в бутылку. Повтори с --yes")
+                fail("deletion can't be undone and erases everything installed in the bottle. Repeat with --yes")
             }
             try manager.delete(name: name)
-            print("Бутылка «\(name)» удалена")
+            print("Bottle “\(name)” deleted")
         case let other:
-            fail("неизвестная подкоманда bottle «\(other)»", code: 2)
+            fail("unknown bottle subcommand “\(other)”", code: 2)
         }
 
     case "profile":
-        switch positional("подкоманда profile") {
+        switch positional("profile subcommand") {
         case "list":
             for p in manager.profiles.list() {
-                print("\(p.name.padding(toLength: 24, withPad: " ", startingAt: 0)) бутылка \(p.bottle), \(p.executable)")
+                print("\(p.name.padding(toLength: 24, withPad: " ", startingAt: 0)) bottle \(p.bottle), \(p.executable)")
             }
         case "add":
-            guard let bottle = option("--bottle") else { fail("нужен --bottle") }
-            guard let exe = option("--exe") else { fail("нужен --exe") }
+            guard let bottle = option("--bottle") else { fail("--bottle is required") }
+            guard let exe = option("--exe") else { fail("--exe is required") }
             var fps: Int?
             if let raw = option("--fps") {
-                guard let parsed = Int(raw), parsed > 0 else { fail("--fps ожидает целое число") }
+                guard let parsed = Int(raw), parsed > 0 else { fail("--fps expects a whole number") }
                 fps = parsed
             }
-            // ESync включается сам, если сборка бутылки его умеет; «--no-esync» это отменяет.
+            // ESync turns on by itself if the bottle's build supports it; “--no-esync” disables it.
             let support = (try? manager.bottles.load(bottle))
                 .flatMap { manager.locator.runtime(id: $0.runtimeID) }?.syncSupport ?? .none
             let wantESync = flag("--esync"), noESync = flag("--no-esync")
@@ -224,59 +224,59 @@ do {
                 frameRateLimit: fps,
                 dllOverrides: keyValues(options("--override"), option: "--override"),
                 environment: keyValues(options("--env"), option: "--env"))
-            profile.name = positional("имя профиля")
+            profile.name = positional("profile name")
             _ = try manager.bottles.load(bottle)
-            if (try? manager.profiles.find(profile.name)) != nil { fail("профиль «\(profile.name)» уже есть") }
+            if (try? manager.profiles.find(profile.name)) != nil { fail("profile “\(profile.name)” already exists") }
             try manager.profiles.save(profile)
-            print("Профиль «\(profile.name)» сохранён"
+            print("Profile “\(profile.name)” saved"
                   + (profile.esync || profile.msync
-                     ? " (\(SyncMode(esync: profile.esync, msync: profile.msync).displayName) включён)" : ""))
+                     ? " (\(SyncMode(esync: profile.esync, msync: profile.msync).displayName) enabled)" : ""))
         case "delete":
-            let profile = try manager.profiles.find(positional("имя профиля"))
+            let profile = try manager.profiles.find(positional("profile name"))
             try manager.profiles.delete(profile.id)
-            print("Профиль «\(profile.name)» удалён")
+            print("Profile “\(profile.name)” deleted")
         case let other:
-            fail("неизвестная подкоманда profile «\(other)»", code: 2)
+            fail("unknown profile subcommand “\(other)”", code: 2)
         }
 
     case "run":
         let timeout = timeoutOption()
-        var profile = try manager.profiles.find(positional("имя профиля"))
+        var profile = try manager.profiles.find(positional("profile name"))
         profile.arguments += passthrough
         report(try manager.run(profile: profile, timeout: timeout))
 
     case "exec":
         let timeout = timeoutOption()
         let overrides = keyValues(options("--override"), option: "--override")
-        let bottle = positional("имя бутылки")
+        let bottle = positional("bottle name")
         let command = args + passthrough
-        guard !command.isEmpty else { fail("не указана программа") }
+        guard !command.isEmpty else { fail("no program given") }
         report(try manager.exec(bottle: bottle, command: command, timeout: timeout, overrides: overrides))
 
     case "doctor":
-        let name = positional("имя бутылки")
+        let name = positional("bottle name")
         guard let probe = CompatibilityProbe.locate() else {
-            fail("не найден api_probe.exe: собери его командой «bash scripts/build_tests.sh» или задай KETTIK_PROBE")
+            fail("api_probe.exe not found: build it with “bash scripts/build_tests.sh” or set KETTIK_PROBE")
         }
         let bottle = try manager.bottles.load(name)
         if let runtime = manager.locator.runtime(id: bottle.runtimeID) {
-            print("Сборка: \(runtime.kind.displayName) — \(runtime.versionSummary(wine: runtime.wineVersion()))")
+            print("Build: \(runtime.kind.displayName) — \(runtime.versionSummary(wine: runtime.wineVersion()))")
         }
-        print("Графика: \(bottle.graphics.displayName)")
+        print("Graphics: \(bottle.graphics.displayName)")
         if let runtime = manager.locator.runtime(id: bottle.runtimeID) {
             let support = runtime.syncSupport
             let list = [support.esync ? "ESync" : nil, support.msync ? "MSync" : nil].compactMap { $0 }
-            print("Ускорители синхронизации: " + (list.isEmpty ? "сборка не умеет ни ESync, ни MSync" : list.joined(separator: ", "))
-                  + (manager.lastSyncMode(bottle: name).map { "; последний запуск: \($0.displayName)" } ?? ""))
+            print("Sync accelerators: " + (list.isEmpty ? "the build supports neither ESync nor MSync" : list.joined(separator: ", "))
+                  + (manager.lastSyncMode(bottle: name).map { "; last launch: \($0.displayName)" } ?? ""))
         }
         let result = try manager.probe(bottle: name, executable: probe)
         for line in result.lines where line.status != .info {
-            print("\(line.status == .pass ? "работает   " : "НЕ РАБОТАЕТ") \(line.text)")
+            print("\(line.status == .pass ? "works      " : "BROKEN     ") \(line.text)")
         }
         if result.advice.isEmpty {
-            print("\nПроблем не найдено: .NET, службы Windows и нужные системные функции на месте.")
+            print("\nNo problems found: .NET, Windows services and the required system functions are in place.")
         } else {
-            print("\nЧто это значит:")
+            print("\nWhat this means:")
             for item in result.advice { print("- \(item)") }
         }
         if !result.passed && result.advice.isEmpty { exit(1) }
@@ -292,30 +292,30 @@ do {
         let asyncShaders = flag("--async")
         let environment = keyValues(options("--env"), option: "--env")
         let overrides = keyValues(options("--override"), option: "--override")
-        let name = positional("имя бутылки")
+        let name = positional("bottle name")
         guard let exe = CompatibilityProbe.locate(name: "bench_test.exe", environmentKey: "KETTIK_BENCH") else {
-            fail("не найден bench_test.exe: собери его командой «bash scripts/build_tests.sh» или задай KETTIK_BENCH")
+            fail("bench_test.exe not found: build it with “bash scripts/build_tests.sh” or set KETTIK_BENCH")
         }
         let bottle = try manager.bottles.load(name)
         let runtime = manager.locator.runtime(id: bottle.runtimeID)
         let versions = runtime.map { $0.versionSummary(wine: $0.wineVersion()) } ?? ""
-        // Постоянный id: кеш шейдеров у замеров один, а не новая папка на каждый запуск.
-        // Фоновые шейдеры по умолчанию выключены, чтобы замеры сравнивались с прежними.
+        // Fixed id: benchmarks share one shader cache instead of a new folder per run.
+        // Background shaders are off by default so results stay comparable with earlier ones.
         let profile = GameProfile(
             id: UUID(uuidString: "00000000-0000-0000-0000-0000000be5c0")!,
             name: "bench", bottle: name, executable: exe.path, arguments: args + passthrough,
             metalHUD: hud, esync: esync, msync: msync, dxvkAsync: asyncShaders, dllOverrides: overrides,
             environment: environment, wineDebug: debug)
         func note(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf8)) }
-        note("Бенчмарк: бутылка \(name) (\(bottle.runtimeID), \(bottle.graphics.rawValue)), \(versions)")
-        note("Настройки: ESync \(esync ? "вкл" : "выкл"), MSync \(msync ? "вкл" : "выкл")"
+        note("Benchmark: bottle \(name) (\(bottle.runtimeID), \(bottle.graphics.rawValue)), \(versions)")
+        note("Settings: ESync \(esync ? "on" : "off"), MSync \(msync ? "on" : "off")"
              + (debug.map { ", WINEDEBUG=\($0)" } ?? "")
              + (environment.isEmpty ? "" : ", " + environment.keys.sorted().map { "\($0)=\(environment[$0]!)" }.joined(separator: " "))
-             + (profile.arguments.isEmpty ? "" : "; параметры: " + profile.arguments.joined(separator: " ")))
+             + (profile.arguments.isEmpty ? "" : "; parameters: " + profile.arguments.joined(separator: " ")))
         func format(_ value: Double?, _ digits: Int = 1) -> String {
             value.map { String(format: "%.\(digits)f", $0) } ?? "—"
         }
-        // Нагрев от предыдущей работы занижает результат, поэтому серия начинается с остывшего корпуса.
+        // Heat from earlier work lowers the result, so the series starts with a cooled-down chassis.
         if let limit = waitCool {
             let started = Date()
             while ProcessInfo.processInfo.thermalState != .nominal, Date().timeIntervalSince(started) < limit {
@@ -323,26 +323,26 @@ do {
             }
             let waited = Int(Date().timeIntervalSince(started))
             if ProcessInfo.processInfo.thermalState != .nominal {
-                note("корпус не остыл за \(waited) с, замер идёт на нагретом")
+                note("the chassis didn't cool down in \(waited) s, measuring while warm")
             } else if waited > 0 {
-                note("ждал остывания \(waited) с")
+                note("waited \(waited) s to cool down")
             }
         }
         let summary = try manager.bench(profile: profile, runs: runs, cooldown: cooldown) { index, run in
-            guard let run else { return note("прогон \(index): не завершился") }
-            note("прогон \(index): \(format(run.number("avg_fps"))) FPS, 1 % худших \(format(run.number("low1_fps"))), "
-                 + "работа \(format(run.number("work_ms_avg"), 2)) мс, вывод \(format(run.number("present_ms_avg"), 2)) мс")
+            guard let run else { return note("run \(index): did not finish") }
+            note("run \(index): \(format(run.number("avg_fps"))) FPS, 1% low \(format(run.number("low1_fps"))), "
+                 + "work \(format(run.number("work_ms_avg"), 2)) ms, present \(format(run.number("present_ms_avg"), 2)) ms")
         }
-        guard !summary.runs.isEmpty else { fail("ни один прогон не завершился, смотри логи бутылки «\(name)»") }
+        guard !summary.runs.isEmpty else { fail("no run finished, see the logs of bottle “\(name)”") }
 
         let rows: [(String, String, Int)] = [
-            ("Средний FPS", "avg_fps", 1), ("1 % худших кадров, FPS", "low1_fps", 1),
-            ("0,1 % худших кадров, FPS", "low01_fps", 1), ("Кадр, медиана, мс", "frame_ms_p50", 2),
-            ("Кадр, 99-й процентиль, мс", "frame_ms_p99", 2), ("Работа процессора на кадр, мс", "work_ms_avg", 2),
-            ("Ожидание вывода на кадр, мс", "present_ms_avg", 2), ("FPS без ожидания вывода", "work_fps", 1),
-            ("Рывки (кадр дольше 2,5 медианы)", "stutters", 0), ("До первого кадра, мс", "startup_ms", 0),
+            ("Average FPS", "avg_fps", 1), ("1% low frames, FPS", "low1_fps", 1),
+            ("0.1% low frames, FPS", "low01_fps", 1), ("Frame, median, ms", "frame_ms_p50", 2),
+            ("Frame, 99th percentile, ms", "frame_ms_p99", 2), ("CPU work per frame, ms", "work_ms_avg", 2),
+            ("Present wait per frame, ms", "present_ms_avg", 2), ("FPS without present wait", "work_fps", 1),
+            ("Stutters (frame > 2.5× median)", "stutters", 0), ("Time to first frame, ms", "startup_ms", 0),
         ]
-        print("Показатель".padding(toLength: 34, withPad: " ", startingAt: 0) + "среднее    мин.    макс.  разброс")
+        print("Metric".padding(toLength: 34, withPad: " ", startingAt: 0) + "    mean     min     max   spread")
         for (title, key, digits) in rows {
             guard let stat = summary.stat(key) else { continue }
             let cells = [stat.mean, stat.min, stat.max].map { format($0, digits).leftPadded(8) }.joined()
@@ -351,15 +351,15 @@ do {
         }
         let cpu = BenchStat(summary.usage.map(\.cpuCores)), memory = BenchStat(summary.usage.map(\.memoryPeakMB))
         let gpu = BenchStat(summary.usage.compactMap(\.gpuAveragePercent))
-        print("Процессор: \(format(cpu?.mean, 2)) ядра; память Wine до \(format(memory?.max, 0)) МБ; "
-              + "видеоядро \(gpu.map { format($0.mean, 0) + " %" } ?? "нет данных"); нагрев: \(summary.thermalWorst)"
-              + (summary.usage.compactMap(\.memoryPressureWorst).max().map { $0 > 1 ? "; нехватка памяти, уровень \($0)" : "" } ?? ""))
-        if summary.failedRuns > 0 { print("Не завершилось прогонов: \(summary.failedRuns)") }
+        print("CPU: \(format(cpu?.mean, 2)) cores; Wine memory up to \(format(memory?.max, 0)) MB; "
+              + "GPU \(gpu.map { format($0.mean, 0) + " %" } ?? "no data"); heat: \(summary.thermalWorst)"
+              + (summary.usage.compactMap(\.memoryPressureWorst).max().map { $0 > 1 ? "; memory pressure, level \($0)" : "" } ?? ""))
+        if summary.failedRuns > 0 { print("Runs that didn't finish: \(summary.failedRuns)") }
         if let fps = summary.stat("avg_fps"), fps.spreadPercent > 5, summary.runs.count > 1 {
-            print("Внимание: разброс больше 5 %, сравнивать с другими конфигурациями по этим замерам нельзя.")
+            print("Warning: spread above 5 %, these measurements can't be compared with other configurations.")
         }
 
-        // Каждая серия дописывается строкой JSON в общий журнал замеров.
+        // Each series is appended as a JSON line to the shared benchmark journal.
         let record: [String: Any] = [
             "date": ISO8601DateFormatter().string(from: Date()), "label": label, "bottle": name,
             "runtime": bottle.runtimeID, "graphics": bottle.graphics.rawValue, "versions": versions,
@@ -384,25 +384,25 @@ do {
         } else {
             try line.write(to: journal)
         }
-        note("Записано в \(journal.path)")
+        note("Written to \(journal.path)")
 
     case "kill":
-        let name = positional("имя бутылки")
+        let name = positional("bottle name")
         try manager.kill(name: name)
-        print("Процессы бутылки «\(name)» остановлены")
+        print("Processes of bottle “\(name)” stopped")
 
     case "help", "--help", "-h":
         print(usage)
 
     case let other:
-        fail("неизвестная команда «\(other)»\n\n\(usage)", code: 2)
+        fail("unknown command “\(other)”\n\n\(usage)", code: 2)
     }
 } catch {
     fail(error.localizedDescription)
 }
 
 extension String {
-    /// Дополняет строку пробелами слева до ширины `width`.
+    /// Pads the string with spaces on the left to `width`.
     func leftPadded(_ width: Int) -> String {
         count >= width ? self : String(repeating: " ", count: width - count) + self
     }

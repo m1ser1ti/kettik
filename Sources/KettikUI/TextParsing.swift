@@ -1,9 +1,9 @@
 import Foundation
 
-/// Разбор текстовых полей вида `ключ=значение`.
+/// Parsing of `key=value` text fields.
 public enum KeyValueText {
-    /// - Parameter separators: символы, разделяющие пары. Для переопределений DLL это `;` и перевод
-    ///   строки; для переменных окружения — только перевод строки, потому что `;` бывает в значениях.
+    /// - Parameter separators: characters separating pairs. For DLL overrides these are `;` and the
+    ///   newline; for environment variables only the newline, because `;` can appear in values.
     public static func parse(_ text: String, separators: CharacterSet = CharacterSet(charactersIn: ";\n")) -> [String: String] {
         var result: [String: String] = [:]
         for part in text.components(separatedBy: separators) {
@@ -20,8 +20,8 @@ public enum KeyValueText {
     }
 }
 
-/// Разбор строки аргументов запуска. Пробелы разделяют аргументы, двойные кавычки объединяют.
-/// Обратная косая черта — обычный символ, потому что она встречается в Windows-путях.
+/// Parsing of a launch arguments string. Spaces separate arguments, double quotes group them.
+/// Backslash is an ordinary character because it appears in Windows paths.
 public enum ArgumentText {
     public static func split(_ text: String) -> [String] {
         var result: [String] = []

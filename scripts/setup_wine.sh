@@ -1,24 +1,24 @@
 #!/bin/bash
-# M1: ручной запуск Windows-программ без GUI.
-# Ничего не скачивает и не устанавливает: использует сборки Wine, которые уже есть на диске.
+# Manual launching of Windows programs without the GUI.
+# Downloads and installs nothing: uses Wine builds already on disk.
 #
-#   setup_wine.sh detect                        список найденных сборок Wine
-#   setup_wine.sh init <бутылка> [runtime]      создать бутылку (Wine prefix)
-#   setup_wine.sh run  <бутылка> <exe> [арг...] запустить программу, лог пишется в файл
-#   setup_wine.sh kill <бутылка>                остановить все процессы бутылки
-#   setup_wine.sh dxvk <бутылка>                поставить DXVK в бутылку (DX10/11 через Vulkan)
+#   setup_wine.sh detect                        list detected Wine builds
+#   setup_wine.sh init <bottle> [runtime]       create a bottle (Wine prefix)
+#   setup_wine.sh run  <bottle> <exe> [args...] run a program, the log is written to a file
+#   setup_wine.sh kill <bottle>                 stop all processes of a bottle
+#   setup_wine.sh dxvk <bottle>                 install DXVK into a bottle (DX10/11 through Vulkan)
 #
-# Переменные: BOTTLES_DIR (где лежат бутылки), WINE_TOOLS_DIR (где искать сборки),
-#             WINEDEBUG, MTL_HUD_ENABLED=1 (счётчик FPS Metal).
+# Variables: BOTTLES_DIR (where bottles live), WINE_TOOLS_DIR (where to look for builds),
+#            WINEDEBUG, MTL_HUD_ENABLED=1 (Metal FPS counter).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BOTTLES_DIR="${BOTTLES_DIR:-$SCRIPT_DIR/../bottles}"
 WINE_TOOLS_DIR="${WINE_TOOLS_DIR:-$HOME/Library/Application Support/heroic/tools}"
 
-die() { echo "Ошибка: $*" >&2; exit 1; }
+die() { echo "Error: $*" >&2; exit 1; }
 
-# Печатает путь к каталогу wine (тот, где bin/ и lib/) для runtime-идентификатора.
+# Prints the path to the wine directory (the one with bin/ and lib/) for a runtime identifier.
 runtime_root() {
   case "$1" in
     gptk)         echo "$WINE_TOOLS_DIR/game-porting-toolkit/Game-Porting-Toolkit-latest/Contents/Resources/wine" ;;
@@ -29,13 +29,13 @@ runtime_root() {
   esac
 }
 
-# Печатает путь к исполняемому файлу wine для runtime-идентификатора.
+# Prints the path to the wine executable for a runtime identifier.
 runtime_bin() {
-  local root; root="$(runtime_root "$1")" || die "неизвестный runtime: $1"
+  local root; root="$(runtime_root "$1")" || die "unknown runtime: $1"
   if   [ -x "$root/bin/wine64" ] && [ "$1" = "gptk" ]; then echo "$root/bin/wine64"
   elif [ -x "$root/bin/wine" ];   then echo "$root/bin/wine"
   elif [ -x "$root/bin/wine64" ]; then echo "$root/bin/wine64"
-  else die "сборка '$1' не найдена в $root"
+  else die "build '$1' not found in $root"
   fi
 }
 
@@ -49,14 +49,14 @@ cmd_detect() {
       found=1
     fi
   done
-  [ "$found" -eq 1 ] || die "сборки Wine не найдены в $WINE_TOOLS_DIR"
+  [ "$found" -eq 1 ] || die "no Wine builds found in $WINE_TOOLS_DIR"
 }
 
-# Выставляет окружение для бутылки: WINE, WINEPREFIX, WINESERVER, LOG_DIR.
+# Sets up the environment for a bottle: WINE, WINEPREFIX, WINESERVER, LOG_DIR.
 load_bottle() {
   local name="$1"
   BOTTLE="$BOTTLES_DIR/$name"
-  [ -f "$BOTTLE/runtime" ] || die "бутылка '$name' не создана (сначала: init $name)"
+  [ -f "$BOTTLE/runtime" ] || die "bottle '$name' has not been created (first: init $name)"
   RUNTIME="$(cat "$BOTTLE/runtime")"
   WINE="$(runtime_bin "$RUNTIME")"
   export WINEPREFIX="$BOTTLE/prefix"
@@ -68,44 +68,44 @@ load_bottle() {
 
 cmd_init() {
   local name="${1:-}" runtime="${2:-staging}"
-  [ -n "$name" ] || die "укажи имя бутылки"
+  [ -n "$name" ] || die "specify a bottle name"
   runtime_bin "$runtime" >/dev/null
   mkdir -p "$BOTTLES_DIR/$name"
   BOTTLES_DIR="$(cd "$BOTTLES_DIR" && pwd)"
-  [ -f "$BOTTLES_DIR/$name/runtime" ] && die "бутылка '$name' уже есть"
+  [ -f "$BOTTLES_DIR/$name/runtime" ] && die "bottle '$name' already exists"
   echo "$runtime" > "$BOTTLES_DIR/$name/runtime"
   load_bottle "$name"
-  echo "Создаю бутылку '$name' (runtime: $RUNTIME) в $BOTTLE"
-  # mscoree/mshtml отключены на время init, чтобы Wine не показывал окна установки Mono/Gecko.
+  echo "Creating bottle '$name' (runtime: $RUNTIME) in $BOTTLE"
+  # mscoree/mshtml are disabled during init so Wine doesn't show the Mono/Gecko install windows.
   WINEDLLOVERRIDES="mscoree,mshtml=" "$WINE" wineboot --init >"$LOG_DIR/init.log" 2>&1 \
-    || die "wineboot завершился с ошибкой, см. $LOG_DIR/init.log"
+    || die "wineboot failed, see $LOG_DIR/init.log"
   "$WINESERVER" --wait
-  [ -f "$WINEPREFIX/system.reg" ] || die "prefix не создан, см. $LOG_DIR/init.log"
-  echo "Готово. Лог: $LOG_DIR/init.log"
+  [ -f "$WINEPREFIX/system.reg" ] || die "prefix was not created, see $LOG_DIR/init.log"
+  echo "Done. Log: $LOG_DIR/init.log"
 }
 
 cmd_run() {
   local name="${1:-}"; shift || true
-  [ -n "$name" ] && [ $# -ge 1 ] || die "использование: run <бутылка> <exe> [арг...]"
+  [ -n "$name" ] && [ $# -ge 1 ] || die "usage: run <bottle> <exe> [args...]"
   BOTTLES_DIR="$(cd "$BOTTLES_DIR" && pwd)"
   load_bottle "$name"
   local log="$LOG_DIR/run-$(date +%Y%m%d-%H%M%S).log"
-  echo "Запуск: $* (runtime: $RUNTIME), лог: $log" >&2
+  echo "Running: $* (runtime: $RUNTIME), log: $log" >&2
   local code=0
   "$WINE" "$@" 2>"$log" || code=$?
-  echo "Код выхода: $code" >&2
+  echo "Exit code: $code" >&2
   return "$code"
 }
 
-# Ставит DXVK (DirectX 10/11 → Vulkan → MoltenVK) в бутылку. Исходные DLL сохраняются как *.orig.
+# Installs DXVK (DirectX 10/11 → Vulkan → MoltenVK) into a bottle. The original DLLs are kept as *.orig.
 cmd_dxvk() {
   local name="${1:-}"
-  [ -n "$name" ] || die "укажи имя бутылки"
+  [ -n "$name" ] || die "specify a bottle name"
   BOTTLES_DIR="$(cd "$BOTTLES_DIR" && pwd)"
   load_bottle "$name"
   local src
   src="$(ls -d "$WINE_TOOLS_DIR"/dxvk-macOS/dxvk-macOS-*/ 2>/dev/null | head -1)"
-  [ -d "${src}x64" ] || die "DXVK не найден в $WINE_TOOLS_DIR/dxvk-macOS"
+  [ -d "${src}x64" ] || die "DXVK not found in $WINE_TOOLS_DIR/dxvk-macOS"
   local pair arch dst dll
   for pair in "x64:system32" "x32:syswow64"; do
     arch="${pair%%:*}"; dst="$WINEPREFIX/drive_c/windows/${pair##*:}"
@@ -120,16 +120,16 @@ cmd_dxvk() {
     "$WINE" reg add 'HKCU\Software\Wine\DllOverrides' /v "$dll" /d native /f >>"$LOG_DIR/dxvk.log" 2>&1
   done
   "$WINESERVER" --wait
-  echo "DXVK установлен в бутылку '$name' из $(basename "$src")"
+  echo "DXVK installed into bottle '$name' from $(basename "$src")"
 }
 
 cmd_kill() {
   local name="${1:-}"
-  [ -n "$name" ] || die "укажи имя бутылки"
+  [ -n "$name" ] || die "specify a bottle name"
   BOTTLES_DIR="$(cd "$BOTTLES_DIR" && pwd)"
   load_bottle "$name"
   "$WINESERVER" -k 2>/dev/null || true
-  echo "Процессы бутылки '$name' остановлены"
+  echo "Processes of bottle '$name' stopped"
 }
 
 case "${1:-}" in

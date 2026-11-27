@@ -1,11 +1,11 @@
-// Делает значок Kettik из готовой картинки (например, из генератора изображений).
+// Builds the Kettik icon from a ready-made picture (for example, from an image generator).
 //
-//     swift scripts/import_icon.swift картинка.png [--inset 0.02] [--exponent 5]
+//     swift scripts/import_icon.swift picture.png [--inset 0.02] [--exponent 5]
 //
-// На картинке ищется плитка, заметно отличающаяся по яркости от фона. Плитка вырезается,
-// обрезается своей маской-суперэллипсом (углы становятся прозрачными), ставится по сетке
-// значков macOS (плитка 824 из 1024) с мягкой тенью. Результат: Resources/AppIcon.icns,
-// Resources/AppIcon.png (1024) и копия исходника Resources/AppIcon-source.<расширение>.
+// The picture is searched for a tile whose brightness clearly differs from the background. The tile is cut out,
+// trimmed with its own superellipse mask (corners become transparent) and placed on the macOS icon grid
+// (an 824 tile in 1024) with a soft shadow. Output: Resources/AppIcon.icns,
+// Resources/AppIcon.png (1024) and a copy of the source as Resources/AppIcon-source.<extension>.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -23,19 +23,19 @@ func option(_ name: String, _ fallback: Double) -> Double {
     arguments.removeSubrange(index...index + 1)
     return value
 }
-// Насколько отступить внутрь найденной плитки, чтобы в маску не попал фон: доля стороны.
+// How far to inset into the detected tile so the background doesn't get into the mask: a fraction of the side.
 let inset = option("--inset", 0.02)
-// Форма углов: 5 — как у значков macOS; меньше — круглее.
+// Corner shape: 5 matches macOS icons; lower is rounder.
 let exponent = CGFloat(option("--exponent", 5))
-guard let sourcePath = arguments.first else { fail("Укажи картинку: swift scripts/import_icon.swift файл.png") }
+guard let sourcePath = arguments.first else { fail("Specify a picture: swift scripts/import_icon.swift file.png") }
 let sourceURL = URL(fileURLWithPath: sourcePath)
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
 guard let imageSource = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
-      let source = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else { fail("Не удалось открыть \(sourcePath)") }
+      let source = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else { fail("Could not open \(sourcePath)") }
 
-// Пиксели в RGBA. Контекст без переворота: первая строка буфера — верх картинки.
+// Pixels in RGBA. The context is not flipped: the first buffer row is the top of the picture.
 let width = source.width, height = source.height
 var pixels = [UInt8](repeating: 0, count: width * height * 4)
 pixels.withUnsafeMutableBytes { buffer in
@@ -49,24 +49,24 @@ func brightness(_ x: Int, _ y: Int) -> Int {
     return (Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])) / 3
 }
 
-// Фон — по углам картинки. Плитка — всё, что заметно отличается от фона.
+// The background is taken from the picture's corners. The tile is everything that clearly differs from it.
 let corners = [brightness(2, 2), brightness(width - 3, 2), brightness(2, height - 3), brightness(width - 3, height - 3)]
 let background = corners.reduce(0, +) / corners.count
 func isTile(_ x: Int, _ y: Int) -> Bool { abs(brightness(x, y) - background) > 110 }
-// Строка или столбец принадлежит плитке, если в нём много таких пикселей (тень и шум не в счёт).
+// A row or column belongs to the tile if it has many such pixels (shadow and noise don't count).
 let minimumRun = max(8, min(width, height) / 10)
 let rows = (0..<height).filter { y in (0..<width).reduce(0) { $0 + (isTile($1, y) ? 1 : 0) } >= minimumRun }
 let columns = (0..<width).filter { x in (0..<height).reduce(0) { $0 + (isTile(x, $1) ? 1 : 0) } >= minimumRun }
 guard let top = rows.first, let bottom = rows.last, let left = columns.first, let right = columns.last else {
-    fail("Не нашёл плитку: фон и значок слишком похожи по яркости")
+    fail("Could not find the tile: background and icon are too similar in brightness")
 }
 let side = Double(min(right - left, bottom - top) + 1)
 let centerX = Double(left + right + 1) / 2, centerY = Double(top + bottom + 1) / 2
 let cropSide = side * (1 - 2 * inset)
-// У CGImage.cropping начало координат слева сверху, как у буфера пикселей.
+// CGImage.cropping uses a top-left origin, like the pixel buffer.
 let crop = CGRect(x: centerX - cropSide / 2, y: centerY - cropSide / 2, width: cropSide, height: cropSide).integral
-guard let tile = source.cropping(to: crop) else { fail("Не удалось вырезать плитку") }
-print("Плитка: \(left),\(top)–\(right),\(bottom); вырезано \(Int(crop.width))×\(Int(crop.height)); яркость фона \(background)")
+guard let tile = source.cropping(to: crop) else { fail("Could not cut out the tile") }
+print("Tile: \(left),\(top)–\(right),\(bottom); cropped \(Int(crop.width))×\(Int(crop.height)); background brightness \(background)")
 
 func squircle(center: CGFloat, half: CGFloat) -> CGPath {
     let path = CGMutablePath()
@@ -89,7 +89,7 @@ func render(pixels size: Int, to url: URL) throws {
     let scale = CGFloat(size) / 1024
     context.scaleBy(x: scale, y: scale)
     let plate = squircle(center: 512, half: 412)
-    // Тень под плиткой, как у штатных значков. Ось y здесь направлена вверх.
+    // Shadow under the tile, like standard icons. The y axis points up here.
     context.saveGState()
     context.setShadow(offset: CGSize(width: 0, height: -10 * scale), blur: 22 * scale,
                       color: CGColor(colorSpace: space, components: [0, 0, 0, 0.35]))
@@ -134,8 +134,8 @@ do {
     iconutil.arguments = ["-c", "icns", iconset.path, "-o", output.path]
     try iconutil.run()
     iconutil.waitUntilExit()
-    guard iconutil.terminationStatus == 0 else { fail("iconutil завершился с кодом \(iconutil.terminationStatus)") }
-    print("Готово: \(output.path)")
+    guard iconutil.terminationStatus == 0 else { fail("iconutil exited with code \(iconutil.terminationStatus)") }
+    print("Done: \(output.path)")
 } catch {
-    fail("Не удалось собрать значок: \(error.localizedDescription)")
+    fail("Could not build the icon: \(error.localizedDescription)")
 }

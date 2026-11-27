@@ -1,6 +1,6 @@
 #!/bin/bash
-# Собирает build/Kettik.app из Swift-пакета: релизная сборка, Info.plist, локальная подпись.
-# Запуск: bash scripts/make_app.sh, затем open build/Kettik.app
+# Builds build/Kettik.app from the Swift package: release build, Info.plist, local signature.
+# Usage: bash scripts/make_app.sh, then open build/Kettik.app
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -15,26 +15,26 @@ BIN_DIR="$(swift build -c release --show-bin-path)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/KettikApp" "$APP/Contents/MacOS/Kettik"
-# Командная строка кладётся внутрь приложения под другим именем: файловая система macOS
-# не различает регистр, и «kettik» затёр бы основной бинарник «Kettik».
+# The command-line tool goes inside the app under a different name: the macOS file system
+# is case-insensitive, and "kettik" would overwrite the main "Kettik" binary.
 cp "$BIN_DIR/kettik" "$APP/Contents/MacOS/kettik-cli"
 
-# Тестовые Windows-программы для команд «kettik-cli doctor» и «kettik-cli bench».
-# Собираются scripts/build_tests.sh (нужен mingw-w64).
+# Windows test programs for the "kettik-cli doctor" and "kettik-cli bench" commands.
+# Built by scripts/build_tests.sh (requires mingw-w64).
 for tool in api_probe.exe bench_test.exe; do
   if [ -f "$ROOT/build/$tool" ]; then
     cp "$ROOT/build/$tool" "$APP/Contents/Resources/$tool"
   else
-    echo "Предупреждение: нет build/$tool, соответствующая команда в приложении работать не будет" >&2
+    echo "Warning: build/$tool is missing, the corresponding command in the app won't work" >&2
   fi
 done
 
-# Значок собирает scripts/import_icon.swift из картинки Resources/AppIcon-source.jpg
-# (прежний рисованный вариант — scripts/make_icon.swift); готовый файл хранится в Resources/.
+# The icon is built by scripts/import_icon.swift from Resources/AppIcon-source.jpg
+# (the earlier drawn version is scripts/make_icon.swift); the finished file lives in Resources/.
 if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
   cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 else
-  echo "Предупреждение: нет Resources/AppIcon.icns, у приложения будет значок по умолчанию" >&2
+  echo "Warning: Resources/AppIcon.icns is missing, the app will get the default icon" >&2
 fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -50,7 +50,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>1</string>
-    <key>CFBundleDevelopmentRegion</key><string>ru</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
     <key>NSHighResolutionCapable</key><true/>
@@ -59,10 +59,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Локальная подпись без сертификата: приложение запускается на этом Mac.
-# Для раздачи другим людям нужна подпись Developer ID и нотаризация.
-# Служебные атрибуты Finder (например, com.apple.FinderInfo) подпись не допускает.
+# Local ad-hoc signature without a certificate: the app runs on this Mac.
+# Distributing it to others requires a Developer ID signature and notarization.
+# Finder metadata attributes (such as com.apple.FinderInfo) are not allowed when signing.
 xattr -cr "$APP"
-codesign --force --sign - "$APP" >/dev/null 2>&1 || echo "Предупреждение: подписать не удалось" >&2
+codesign --force --sign - "$APP" >/dev/null 2>&1 || echo "Warning: signing failed" >&2
 
-echo "Готово: $APP"
+echo "Done: $APP"

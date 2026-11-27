@@ -10,15 +10,15 @@ let package = Package(
         .executable(name: "KettikApp", targets: ["KettikApp"]),
     ],
     targets: [
-        // Ядро: модели, поиск Wine, бутылки, запуск процессов. Без интерфейса.
+        // Core: models, Wine discovery, bottles, launching processes. No UI.
         .target(name: "KettikCore"),
-        // Командная строка.
+        // Command-line tool.
         .executableTarget(name: "kettik", dependencies: ["KettikCore"]),
-        // Модель и окна приложения. Отдельная библиотека, чтобы модель покрывалась тестами.
+        // App model and windows. A separate library so the model can be covered by tests.
         .target(name: "KettikUI", dependencies: ["KettikCore"]),
-        // Точка входа приложения; в .app её упаковывает scripts/make_app.sh.
+        // App entry point; scripts/make_app.sh packages it into the .app.
         .executableTarget(name: "KettikApp", dependencies: ["KettikUI"]),
-        // Поддельный Wine для тестов.
+        // Fake Wine for tests.
         .target(name: "KettikTestSupport", dependencies: ["KettikCore"], path: "Tests/KettikTestSupport"),
         .testTarget(name: "KettikCoreTests", dependencies: ["KettikCore", "KettikTestSupport"]),
         .testTarget(name: "KettikUITests", dependencies: ["KettikUI", "KettikTestSupport"]),

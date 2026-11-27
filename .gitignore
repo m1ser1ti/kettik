@@ -1,15 +1,15 @@
-# Кэш и результаты сборки
+# Build cache and outputs
 .build/
 build/
 
-# Скачанные установщики и архивы
+# Downloaded installers and archives
 downloads/
 
-# Кэши шейдеров и служебные файлы
+# Shader caches and system files
 *.dxvk-cache
 .DS_Store
 
-# Внутренние заметки: только на этом Mac
+# Internal notes: kept only on this Mac
 notes/
 /PLAN*.md
 /ENGINEERING-LOG.md

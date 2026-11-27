@@ -41,11 +41,11 @@ import KettikTestSupport
 
         expectEqual(gptk.d3dMetalVersion, "3.0")
         expectNil(gptk.monoVersion)
-        expectEqual(gptk.wineVersion(), "9.9", "название в скобках к версии не относится")
+        expectEqual(gptk.wineVersion(), "9.9", "the name in parentheses is not part of the version")
         expectEqual(gptk.versionSummary(wine: gptk.wineVersion()), "Wine 9.9, D3DMetal 3.0")
 
         expectNil(crossover.d3dMetalVersion)
-        expectEqual(crossover.monoVersion, "10.0.0", "берётся самая новая версия, а не последняя по алфавиту")
+        expectEqual(crossover.monoVersion, "10.0.0", "the newest version is taken, not the last alphabetically")
         expectEqual(crossover.versionSummary(), "Mono 10.0.0")
 
         expectEqual(Runtime.parseWineVersion("wine-7.7 (Game Porting Toolkit 1.1)\n"), "7.7")
@@ -85,7 +85,7 @@ import KettikTestSupport
         expectEqual(env["WINEDEBUG"], "fixme-all")
         expectEqual(env["PATH"], "/usr/bin")
         expectEqual(env["LANG"], "ru_RU.UTF-8")
-        expectNil(env["SECRET_TOKEN"], "посторонние переменные не должны попадать в Wine")
+        expectNil(env["SECRET_TOKEN"], "unrelated variables must not reach Wine")
         expectNil(env["WINEDLLOVERRIDES"])
         expectNil(env["MTL_HUD_ENABLED"])
     }
@@ -109,8 +109,8 @@ import KettikTestSupport
         expectEqual(env["WINEMSYNC"], "1")
         expectEqual(env["DXVK_FRAME_RATE"], "60")
         expectEqual(env["WINEDLLOVERRIDES"], "d3d10core=n,b;d3d11=b;d3dcompiler_47=n,b",
-                       "переопределение из профиля важнее графического")
-        expectEqual(env["WINEDEBUG"], "+loaddll", "явная переменная профиля важнее wineDebug")
+                       "a profile override beats the graphics one")
+        expectEqual(env["WINEDEBUG"], "+loaddll", "an explicit profile variable beats wineDebug")
         expectEqual(env["CUSTOM"], "1")
     }
 
@@ -137,7 +137,7 @@ import KettikTestSupport
         quiet.environment = ["DXVK_STATE_CACHE_PATH": "C:\\cache"]
         let custom = LaunchPlanner.environment(bottle: bottle, runtime: crossover, paths: paths, profile: quiet, base: base)
         expectNil(custom["DXVK_ASYNC"])
-        expectEqual(custom["DXVK_STATE_CACHE_PATH"], "C:\\cache", "переменная из профиля важнее")
+        expectEqual(custom["DXVK_STATE_CACHE_PATH"], "C:\\cache", "the profile variable wins")
     }
 
     @Test func testPlanForProfile() {
@@ -167,7 +167,7 @@ import KettikTestSupport
 @Suite struct StorageTests {
     @Test func testBottleNameValidation() {
         for good in ["main", "Game_1", "a-b", "X"] { expectNoThrow(try BottleName.validate(good)) }
-        for bad in ["", "../etc", "a/b", "имя", "a b", ".", String(repeating: "a", count: 65)] {
+        for bad in ["", "../etc", "a/b", "café", "a b", ".", String(repeating: "a", count: 65)] {
             expectThrows(try BottleName.validate(bad), bad)
         }
     }
@@ -208,7 +208,7 @@ import KettikTestSupport
         expectEqual(profile.arguments, [])
         expectFalse(profile.metalHUD)
         expectEqual(profile.dllOverrides, [:])
-        expectTrue(profile.dxvkAsync, "фоновые шейдеры включены и у старых профилей")
+        expectTrue(profile.dxvkAsync, "background shaders are on for old profiles too")
     }
 }
 
@@ -249,7 +249,7 @@ import KettikTestSupport
         expectTrue(result.timedOut)
         expectNotEqual(result.exitCode, 0)
         expectLess(Date().timeIntervalSince(started), 10)
-        expectTrue(onTimeout.wait(timeout: 2), "onTimeout должен быть вызван")
+        expectTrue(onTimeout.wait(timeout: 2), "onTimeout must be called")
     }
 
     @Test func testNoTimeoutFlagWhenProcessFinishesInTime() throws {
@@ -264,7 +264,7 @@ import KettikTestSupport
         let started = Date()
         let result = try WineRunner().run(try makePlan(box, ["linger"]))
         expectEqual(result.stdout, "quick\n")
-        expectLess(Date().timeIntervalSince(started), 2, "нельзя ждать фоновые процессы Wine")
+        expectLess(Date().timeIntervalSince(started), 2, "must not wait for background Wine processes")
     }
 
     @Test func testUsesWorkingDirectory() throws {
@@ -273,13 +273,13 @@ import KettikTestSupport
         let dir = box.root.appendingPathComponent("game dir")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         plan.workingDirectory = dir
-        // Временный каталог macOS — символическая ссылка (/var → /private/var),
-        // а `pwd -P` в процессе печатает настоящий путь, поэтому сравниваем с realpath.
+        // The macOS temporary directory is a symlink (/var → /private/var),
+        // and `pwd -P` in the process prints the real path, so compare against realpath.
         let resolved = try unwrap(realpath(dir.path, nil))
         defer { free(resolved) }
         let expected = String(cString: resolved)
         let stdout = try WineRunner().run(plan).stdout
-        expectTrue(stdout.contains("cwd:\(expected)\n"), "ожидался \(expected), вывод: \(stdout)")
+        expectTrue(stdout.contains("cwd:\(expected)\n"), "expected \(expected), output: \(stdout)")
     }
 
     @Test func testMissingExecutableThrows() throws {
@@ -310,7 +310,7 @@ import KettikTestSupport
         let initLog = try unwrap(logs.first { $0.hasPrefix("init-") && $0.hasSuffix(".log") })
         expectEqual(box.read(box.paths.logs("games").appendingPathComponent(initLog)),
                        "init-overrides=mscoree=;mshtml=\n",
-                       "при создании отключаются только Mono и Gecko")
+                       "only Mono and Gecko are disabled during creation")
         expectEqual(box.read(box.paths.bottleDirectory("games").appendingPathComponent("wineserver.calls")), "--wait\n")
     }
 
@@ -332,10 +332,10 @@ import KettikTestSupport
         let calls = box.read(box.paths.bottleDirectory("net").appendingPathComponent("msiexec.calls"))
         expectTrue(calls.hasPrefix("msiexec /i Z:\\"), calls)
         expectTrue(calls.contains("\\wine-mono-10.0.0\\support\\winemono-support.msi /qn"),
-                      "берётся самая новая версия Mono: \(calls)")
+                      "the newest Mono version is taken: \(calls)")
         let system32 = box.paths.prefix("net").appendingPathComponent("drive_c/windows/system32")
         expectEqual(box.read(system32.appendingPathComponent("d3d11.dll")), "dxvk64-d3d11",
-                       "DXVK ставится и после подключения .NET")
+                       "DXVK is installed after .NET as well")
     }
 
     @Test func testCreateWithoutMonoLeavesBottleUsable() throws {
@@ -345,7 +345,7 @@ import KettikTestSupport
         expectFalse(box.manager.hasDotNet(name: "plain"))
         expectFalse(FileManager.default.fileExists(
             atPath: box.paths.bottleDirectory("plain").appendingPathComponent("msiexec.calls").path))
-        expectFalse(try box.manager.addDotNet(name: "plain"), "в сборке нет Mono — подключать нечего")
+        expectFalse(try box.manager.addDotNet(name: "plain"), "the build has no Mono — nothing to add")
     }
 
     @Test func testAddDotNetToExistingBottle() throws {
@@ -364,20 +364,20 @@ import KettikTestSupport
         let started = Date()
         expectThrows(try manager.create(name: "stuck", runtimeID: "staging", graphics: .wined3d)) { error in
             guard case .initTimedOut = error as? KettikError else {
-                Issue.record("ожидалась initTimedOut, получено \(error)")
+                Issue.record("expected initTimedOut, got \(error)")
                 return
             }
         }
-        expectLess(Date().timeIntervalSince(started), 10, "создание не должно ждать зависший Wine")
+        expectLess(Date().timeIntervalSince(started), 10, "creation must not wait for a hung Wine")
         expectEqual(box.read(box.paths.bottleDirectory("stuck").appendingPathComponent("wineserver.calls")), "-k\n",
-                    "сервер Wine останавливается, ожидание --wait пропускается")
-        expectEqual(manager.bottles.list(), [], "зависшая бутылка не должна появиться в списке")
+                    "the Wine server is stopped and the --wait is skipped")
+        expectEqual(manager.bottles.list(), [], "a hung bottle must not appear in the list")
         expectFalse(FileManager.default.fileExists(atPath: box.paths.prefix("stuck").path),
-                    "недоделанный prefix убирается")
+                    "the half-made prefix is removed")
         let logs = try FileManager.default.contentsOfDirectory(atPath: box.paths.logs("stuck").path)
-        expectTrue(logs.contains { $0.hasPrefix("init-") }, "лог неудачной попытки остаётся")
+        expectTrue(logs.contains { $0.hasPrefix("init-") }, "the log of the failed attempt is kept")
 
-        // То же имя можно использовать снова, уже с исправной сборкой.
+        // The same name can be used again, now with a working build.
         try box.addRuntime(.gptk, wineName: "wine64", d3dMetal: true)
         let retry = BottleManager(paths: box.paths, locator: box.locator)
         expectEqual(try retry.create(name: "stuck", runtimeID: "gptk").name, "stuck")
@@ -396,13 +396,13 @@ import KettikTestSupport
         let manager = BottleManager(paths: box.paths, locator: RuntimeLocator(toolsDirectory: deep))
         expectThrows(try manager.create(name: "b", runtimeID: "staging", graphics: .wined3d)) { error in
             guard case .runtimePathTooLong = error as? KettikError else {
-                Issue.record("ожидалась runtimePathTooLong, получено \(error)")
+                Issue.record("expected runtimePathTooLong, got \(error)")
                 return
             }
         }
         expectFalse(manager.bottles.exists("b"))
         expectFalse(FileManager.default.fileExists(atPath: box.paths.bottleDirectory("b").path),
-                    "проверка пути идёт до создания каталога бутылки")
+                    "the path check happens before the bottle directory is created")
     }
 
     @Test func testCreateRejectsBadInput() throws {
@@ -422,7 +422,7 @@ import KettikTestSupport
         expectThrows(try manager.create(name: "a", runtimeID: "crossover")) {
             expectEqual($0 as? KettikError, .dxvkNotFound)
         }
-        expectFalse(manager.bottles.exists("a"), "неудачная проверка не должна оставлять каталог")
+        expectFalse(manager.bottles.exists("a"), "a failed check must not leave a directory behind")
         try manager.create(name: "a", runtimeID: "gptk")
         expectThrows(try manager.create(name: "a", runtimeID: "gptk")) {
             expectEqual($0 as? KettikError, .bottleExists("a"))
@@ -464,7 +464,7 @@ import KettikTestSupport
         expectFalse(manager.bottles.exists("b"))
         expectThrows(try manager.delete(name: "b")) { expectEqual($0 as? KettikError, .bottleNotFound("b")) }
         expectThrows(try manager.delete(name: "..")) { expectEqual($0 as? KettikError, .invalidName("..")) }
-        expectTrue(FileManager.default.fileExists(atPath: box.paths.home.path), "удаление не выходит за каталог бутылки")
+        expectTrue(FileManager.default.fileExists(atPath: box.paths.home.path), "deletion stays inside the bottle directory")
     }
 
     @Test func testDXVKInstallIsRepeatable() throws {
@@ -477,7 +477,7 @@ import KettikTestSupport
         try DXVKInstaller.install(from: dxvk, intoPrefix: prefix)
         try DXVKInstaller.install(from: dxvk, intoPrefix: prefix)
         expectEqual(box.read(dll), "dxvk64-d3d11")
-        expectEqual(box.read(dll.appendingPathExtension("orig")), "builtin", "повторная установка не затирает исходную DLL")
+        expectEqual(box.read(dll.appendingPathExtension("orig")), "builtin", "reinstalling doesn't overwrite the original DLL")
         expectThrows(try DXVKInstaller.install(from: dxvk, intoPrefix: box.root.appendingPathComponent("empty")))
     }
 
@@ -507,7 +507,7 @@ import KettikTestSupport
         let locator = RuntimeLocator(toolsDirectories: [own.tools, heroic.tools])
         let found = locator.discover()
         expectEqual(found.map(\.id), ["crossover", "staging"])
-        expectTrue(found[0].root.path.hasPrefix(own.tools.path), "своя копия важнее копии Heroic")
+        expectTrue(found[0].root.path.hasPrefix(own.tools.path), "the own copy beats Heroic's")
         expectTrue(found[1].root.path.hasPrefix(heroic.tools.path))
         expectTrue(try unwrap(locator.dxvkDirectory()).path.hasPrefix(heroic.tools.path))
     }
@@ -526,7 +526,7 @@ import KettikTestSupport
         ])
         expectTrue(first.allSatisfy(\.copied))
 
-        // После копирования сборки находятся и запускаются без каталога Heroic.
+        // After copying, builds are found and launched without the Heroic directory.
         let own = RuntimeLocator(toolsDirectory: destination)
         expectEqual(own.discover().map(\.id), ["gptk", "crossover"])
         expectEqual(own.runtime(id: "gptk")?.supportedGraphics, [.d3dmetal])
@@ -536,7 +536,7 @@ import KettikTestSupport
         expectTrue(try manager.exec(bottle: "b", command: ["x.exe"]).stdout.contains("args:x.exe"))
 
         let second = try RuntimeImporter.importAll(from: heroic.tools, to: destination)
-        expectEqual(second.map(\.copied), [false, false, false], "повторный импорт ничего не перезаписывает")
+        expectEqual(second.map(\.copied), [false, false, false], "a repeated import overwrites nothing")
         expectEqual(try RuntimeImporter.importAll(from: heroic.root.appendingPathComponent("none"), to: destination), [])
     }
 }
@@ -559,25 +559,25 @@ import KettikTestSupport
             profile: profile, bottle: try manager.bottles.load("b"), runtime: manager.locator.runtime(id: "gptk"),
             logFile: log, system: SystemInfo(osVersion: "27.3.0", chip: "Apple M4", memoryGB: 16), home: home)
 
-        expectTrue(report.contains("Система: macOS 27.3.0, Apple M4, 16 ГБ"))
-        expectTrue(report.contains("Бутылка: b (gptk, d3dmetal)"))
-        expectTrue(report.contains("Файл: ~/Games/game.exe"))
-        expectTrue(report.contains("HUD вкл, ESync выкл, MSync выкл, лимит FPS 60, фоновые шейдеры DXVK вкл"))
-        expectTrue(report.contains("Переопределения DLL: d3d11=n"))
-        expectTrue(report.contains("Найденные проблемы: Игре не хватает библиотек: X.dll"))
-        expectTrue(report.contains("Конец лога (run-20261112-010203.log):"))
+        expectTrue(report.contains("System: macOS 27.3.0, Apple M4, 16 GB"))
+        expectTrue(report.contains("Bottle: b (gptk, d3dmetal)"))
+        expectTrue(report.contains("File: ~/Games/game.exe"))
+        expectTrue(report.contains("HUD on, ESync off, MSync off, FPS limit 60, DXVK background shaders on"))
+        expectTrue(report.contains("DLL overrides: d3d11=n"))
+        expectTrue(report.contains("Problems found: The game is missing libraries: X.dll"))
+        expectTrue(report.contains("End of log (run-20261112-010203.log):"))
         expectTrue(report.contains("loading ~/Games/data"))
-        expectTrue(report.contains("Переменные окружения: API_TOKEN"))
-        expectFalse(report.contains("super-secret"), "значения переменных не должны попадать в отчёт")
-        expectFalse(report.contains(home), "домашний каталог должен быть заменён на ~")
+        expectTrue(report.contains("Environment variables: API_TOKEN"))
+        expectFalse(report.contains("super-secret"), "variable values must not end up in the report")
+        expectFalse(report.contains(home), "the home directory must be replaced with ~")
     }
 
     @Test func testReportForMissingBottleAndLog() throws {
         let box = try Sandbox()
         let report = box.manager.report(for: GameProfile(name: "G", bottle: "gone", executable: "C:\\g.exe"))
-        expectTrue(report.contains("Бутылка: gone — не найдена"))
-        expectTrue(report.contains("Сборка Wine: не найдена"))
-        expectTrue(report.contains("Конец лога (лога нет):\n(пусто)"))
+        expectTrue(report.contains("Bottle: gone — not found"))
+        expectTrue(report.contains("Wine build: not found"))
+        expectTrue(report.contains("End of log (no log):\n(empty)"))
         expectFalse(SystemInfo.current.chip.isEmpty)
     }
 }
@@ -599,7 +599,7 @@ import KettikTestSupport
         let tail = LogReader.tail(file, maxBytes: 100)
         expectLessOrEqual(tail.utf8.count, 100)
         expectTrue(tail.hasSuffix("line 1000\n"))
-        expectTrue(tail.hasPrefix("line "), "обрезка не должна оставлять кусок строки: \(tail.prefix(20))")
+        expectTrue(tail.hasPrefix("line "), "trimming must not leave a partial line: \(tail.prefix(20))")
     }
 
     @Test func testLatestLogPicksNewestByName() throws {
@@ -626,7 +626,7 @@ import KettikTestSupport
     }
 
     @Test func testWorkingDXVKLogIsNotFlagged() {
-        // Эти строки есть в логе исправного запуска CrossOver + DXVK.
+        // These lines appear in the log of a working CrossOver + DXVK launch.
         let log = """
         wineserver: using server-side synchronization.
         0024:err:winediag:wined3d_adapter_create Using the Vulkan renderer for d3d10/11 applications.
@@ -639,12 +639,12 @@ import KettikTestSupport
 
 @Suite struct CompatibilityProbeTests {
     let healthy = """
-    INFO  Wine 8.0.1, Windows 6.2 сборка 9200, 64-разрядный процесс
+    INFO  Wine 8.0.1, Windows 6.2 build 9200, 64-bit process
     PASS  .NET (Wine Mono): C:\\windows\\Microsoft.NET\\Framework64\\
-    FAIL  TreeSetNamedSecurityInfoW: функции нет в advapi32.dll
-    PASS  Служба: регистрация (CreateService)
-    PASS  Служба: запуск (StartService)
-    RESULT FAIL (провалено проверок: 1)
+    FAIL  TreeSetNamedSecurityInfoW: function missing from advapi32.dll
+    PASS  Service: registration (CreateService)
+    PASS  Service: start (StartService)
+    RESULT FAIL (failed checks: 1)
     """
 
     @Test func testParsesProbeOutput() {
@@ -652,14 +652,14 @@ import KettikTestSupport
         expectTrue(report.completed)
         expectEqual(report.wineVersion, "8.0.1")
         expectEqual(report.lines.count, 5)
-        expectEqual(report.failures.map(\.text), ["TreeSetNamedSecurityInfoW: функции нет в advapi32.dll"])
+        expectEqual(report.failures.map(\.text), ["TreeSetNamedSecurityInfoW: function missing from advapi32.dll"])
         expectFalse(report.passed)
         expectEqual(report.advice.count, 1)
         expectTrue(report.advice[0].contains("Epic Online Services"), report.advice[0])
     }
 
     @Test func testCleanProbeHasNoAdvice() {
-        let report = CompatibilityProbe.parse("INFO  Wine 10.0\nPASS  .NET (Wine Mono): x\nRESULT PASS (провалено проверок: 0)\n")
+        let report = CompatibilityProbe.parse("INFO  Wine 10.0\nPASS  .NET (Wine Mono): x\nRESULT PASS (failed checks: 0)\n")
         expectTrue(report.passed)
         expectEqual(report.advice, [])
     }
@@ -667,15 +667,15 @@ import KettikTestSupport
     @Test func testAdviceForEachKnownFailure() {
         let report = CompatibilityProbe.parse("""
         INFO  Wine 11.17, Windows 6.2
-        FAIL  .NET (Wine Mono): ключ InstallRoot не найден
-        FAIL  Служба: запуск (StartService): ошибка 2
-        FAIL  Служба: перешла в RUNNING: состояние 1
-        RESULT FAIL (провалено проверок: 3)
+        FAIL  .NET (Wine Mono): InstallRoot key not found
+        FAIL  Service: start (StartService): error 2
+        FAIL  Service: reached RUNNING: state 1
+        RESULT FAIL (failed checks: 3)
         """)
-        expectEqual(report.advice.count, 3, "две строки про службы дают один совет: \(report.advice)")
+        expectEqual(report.advice.count, 3, "two service lines give one piece of advice: \(report.advice)")
         expectTrue(report.advice[0].contains("kettik bottle dotnet"))
-        expectTrue(report.advice[1].contains("службы"))
-        expectTrue(report.advice[2].contains("Wine 11"), "известная проблема Wine 11 сообщается по версии")
+        expectTrue(report.advice[1].contains("services"))
+        expectTrue(report.advice[2].contains("Wine 11"), "the known Wine 11 problem is reported by version")
     }
 
     @Test func testUnfinishedProbeIsReported() {
@@ -683,7 +683,7 @@ import KettikTestSupport
         expectFalse(report.completed)
         expectFalse(report.passed)
         expectEqual(report.advice.count, 1)
-        expectTrue(report.advice[0].contains("не дал результата"))
+        expectTrue(report.advice[0].contains("produced no result"))
     }
 
     @Test func testLocatePrefersExplicitPathThenAppResources() throws {
@@ -703,7 +703,7 @@ import KettikTestSupport
         expectEqual(locate(), inApp.path)
         try box.write("MZ", to: custom)
         expectEqual(locate(["KETTIK_PROBE": custom.path]), custom.path)
-        expectEqual(locate(["KETTIK_PROBE": "/no/such/probe.exe"]), inApp.path, "несуществующий путь пропускается")
+        expectEqual(locate(["KETTIK_PROBE": "/no/such/probe.exe"]), inApp.path, "a nonexistent path is skipped")
     }
 
     @Test func testProbeRunsInsideBottle() throws {
@@ -712,7 +712,7 @@ import KettikTestSupport
         try box.manager.create(name: "b", runtimeID: "gptk")
         let exe = box.root.appendingPathComponent("api_probe.exe")
         try box.write("MZ", to: exe)
-        // Поддельный Wine зонд не выполняет, поэтому итога нет — это тоже должно разбираться без сбоя.
+        // The fake Wine doesn't run the probe, so there is no summary — this must parse without failing too.
         let report = try box.manager.probe(bottle: "b", executable: exe)
         expectFalse(report.completed)
         expectThrows(try box.manager.probe(bottle: "none", executable: exe))
@@ -722,7 +722,7 @@ import KettikTestSupport
 @Suite struct BenchmarkTests {
     @Test func testParsesBenchOutput() throws {
         let run = try unwrap(BenchmarkParser.parse("""
-        INFO  Видеоадаптер: AMD Compatibility Mode
+        INFO  Video adapter: AMD Compatibility Mode
         BENCH resolution=1280x720
         BENCH avg_fps=120.08
         BENCH low1_fps=71.46
@@ -731,13 +731,13 @@ import KettikTestSupport
         """))
         expectEqual(run.values["resolution"], "1280x720")
         expectEqual(run.number("avg_fps"), 120.08)
-        expectNil(run.number("resolution"), "нечисловое значение не превращается в число")
+        expectNil(run.number("resolution"), "a non-numeric value does not become a number")
         expectNil(run.number("missing"))
         expectEqual(run.windowFPS, [120.0, 119.5, 118.0])
     }
 
     @Test func testUnfinishedBenchIsRejected() {
-        expectNil(BenchmarkParser.parse("BENCH avg_fps=100\n"), "без RESULT PASS прогон не считается")
+        expectNil(BenchmarkParser.parse("BENCH avg_fps=100\n"), "without RESULT PASS the run doesn't count")
         expectNil(BenchmarkParser.parse("BENCH avg_fps=100\nFAIL  D3D11\nRESULT FAIL\n"))
         expectNil(BenchmarkParser.parse(""))
     }
@@ -749,7 +749,7 @@ import KettikTestSupport
         expectEqual(stat.max, 55)
         expectEqual(stat.spreadPercent, 20)
         expectNil(BenchStat([]))
-        expectEqual(BenchStat([0, 0])?.spreadPercent, 0, "нулевое среднее не даёт деления на ноль")
+        expectEqual(BenchStat([0, 0])?.spreadPercent, 0, "a zero mean doesn't cause division by zero")
     }
 
     @Test func testParsesProcessList() {
@@ -763,8 +763,8 @@ import KettikTestSupport
           bad line
         """
         let found = SystemSampler.parseProcesses(output, pathPrefixes: [prefix])
-        expectEqual(found.map(\.pid), [101, 102], "путь с пробелами разбирается, чужие процессы отбрасываются")
-        // Wine 11 показывает процессы как путь к программе и как Windows-путь.
+        expectEqual(found.map(\.pid), [101, 102], "paths with spaces are parsed, unrelated processes are dropped")
+        // Wine 11 shows processes as the program path and as a Windows path.
         let wine11 = SystemSampler.parseProcesses(
             output, pathPrefixes: [prefix, "/Users/u/Desktop/Kettik/build/bench_test.exe", "C:\\"])
         expectEqual(wine11.map(\.pid), [101, 102, 104, 105])
@@ -816,16 +816,16 @@ import KettikTestSupport
         expectEqual(summary.usage.count, 2)
         expectEqual(summary.stat("avg_fps")?.mean, 60.5)
         expectEqual(summary.stat("avg_fps")?.spreadPercent, 0)
-        expectEqual(summary.runs[0].values["esync"], "1", "настройки профиля доходят до запуска")
+        expectEqual(summary.runs[0].values["esync"], "1", "profile settings reach the launch")
         expectTrue(summary.runs[0].values["args"]?.hasSuffix("bench_test.exe --sync 400") == true)
-        expectEqual(box.manager.profiles.list(), [], "профиль бенчмарка на диск не сохраняется")
+        expectEqual(box.manager.profiles.list(), [], "the benchmark profile is not saved to disk")
     }
 
     @Test func testBenchCountsFailedRuns() throws {
         let box = try Sandbox()
         try box.addRuntime(.gptk, wineName: "wine64", d3dMetal: true)
         try box.manager.create(name: "b", runtimeID: "gptk")
-        // Обычная программа не печатает RESULT PASS, поэтому прогон считается несостоявшимся.
+        // A regular program doesn't print RESULT PASS, so the run counts as failed.
         let profile = GameProfile(name: "bench", bottle: "b", executable: "C:\\other.exe")
         let summary = try box.manager.bench(profile: profile, runs: 2, cooldown: 0)
         expectEqual(summary.runs, [])
@@ -835,7 +835,7 @@ import KettikTestSupport
 }
 
 @Suite struct SyncModeTests {
-    /// Профиль, который запускает поддельный бенчмарк: тот печатает, какие ускорители получил.
+    /// A profile that runs the fake benchmark: it prints which accelerators it received.
     func profile(_ box: Sandbox, esync: Bool = false, msync: Bool = false) throws -> GameProfile {
         let exe = box.root.appendingPathComponent("tools-bin/bench_test.exe")
         try box.write("MZ", to: exe)
@@ -884,13 +884,13 @@ import KettikTestSupport
         expectEqual(received(try manager.run(profile: try profile(box, esync: true))), "esync=1 msync=")
         expectEqual(manager.lastSyncMode(bottle: "b"), SyncMode(esync: true, msync: false))
 
-        // Сервер от прошлого запуска уже завершился: новый режим применяется как запрошен.
+        // The server from the previous launch has already exited: the new mode applies as requested.
         let second = try manager.run(profile: try profile(box, msync: true))
         expectEqual(received(second), "esync= msync=1")
         expectEqual(manager.lastSyncMode(bottle: "b"), SyncMode(esync: false, msync: true))
-        expectFalse(box.read(second.logFile).contains("Kettik:"), "без конфликта примечания в логе нет")
+        expectFalse(box.read(second.logFile).contains("Kettik:"), "without a conflict there is no note in the log")
         expectTrue(box.read(box.paths.bottleDirectory("b").appendingPathComponent("wineserver.calls"))
-            .contains("--wait"), "перед сменой режима проверяется, что прежний сервер завершился")
+            .contains("--wait"), "before switching modes it checks that the previous server has exited")
     }
 
     @Test func testRunFollowsRunningServerInsteadOfFailing() throws {
@@ -901,17 +901,17 @@ import KettikTestSupport
         try manager.create(name: "b", runtimeID: "crossover")
         expectEqual(received(try manager.run(profile: try profile(box, esync: true))), "esync=1 msync=")
 
-        // В бутылке «работает» другая программа: сервер на --wait не отвечает.
+        // Another program is "running" in the bottle: the server doesn't answer --wait.
         try box.write(Sandbox.busyWineserver, to: box.wineserverFile(.crossover), executable: true)
         let started = Date()
         let result = try manager.run(profile: try profile(box))
-        expectLess(Date().timeIntervalSince(started), 5, "ожидание ограничено настройкой syncSettleTimeout")
-        expectEqual(received(result), "esync=1 msync=", "запуск идёт в режиме работающего сервера")
-        expectEqual(manager.lastSyncMode(bottle: "b"), SyncMode(esync: true, msync: false), "запись о режиме не меняется")
+        expectLess(Date().timeIntervalSince(started), 5, "the wait is limited by syncSettleTimeout")
+        expectEqual(received(result), "esync=1 msync=", "the launch uses the running server's mode")
+        expectEqual(manager.lastSyncMode(bottle: "b"), SyncMode(esync: true, msync: false), "the recorded mode doesn't change")
         let log = box.read(result.logFile)
-        expectTrue(log.hasPrefix("Kettik: в бутылке уже работает программа в режиме «ESync»"), log)
+        expectTrue(log.hasPrefix("Kettik: a program is already running in this bottle in “ESync” mode"), log)
 
-        // Служебные команды без профиля тоже подстраиваются, иначе doctor и exec не запустились бы рядом с игрой.
+        // Utility commands without a profile adapt too, otherwise doctor and exec couldn't run next to a game.
         let exec = try manager.exec(bottle: "b", command: ["cmd", "/c", "ver"])
         expectTrue(box.read(exec.logFile).hasPrefix("Kettik:"))
     }
@@ -925,9 +925,9 @@ import KettikTestSupport
         _ = try manager.run(profile: try profile(box, esync: true))
         _ = try manager.run(profile: try profile(box))
         expectEqual(manager.lastSyncMode(bottle: "b"), SyncMode(esync: false, msync: false),
-                    "сборка без ускорителей всегда работает в одном режиме")
+                    "a build without accelerators always runs in one mode")
         let calls = box.read(box.paths.bottleDirectory("b").appendingPathComponent("wineserver.calls"))
-        expectEqual(calls, "--wait\n", "единственный вызов --wait остался от создания бутылки")
+        expectEqual(calls, "--wait\n", "the only --wait call is left over from creating the bottle")
     }
 
     @Test func testExistingProfilesGetESyncOnce() throws {
@@ -945,11 +945,11 @@ import KettikTestSupport
 
         expectEqual(manager.enableESyncInExistingProfiles(), ["Old"])
         expectEqual(try manager.profiles.find("Old").esync, true)
-        expectEqual(try manager.profiles.find("OnStaging").esync, false, "сборка без ESync не трогается")
-        expectEqual(try manager.profiles.find("UsesMSync").esync, false, "выбранный вручную MSync не трогается")
+        expectEqual(try manager.profiles.find("OnStaging").esync, false, "a build without ESync is left alone")
+        expectEqual(try manager.profiles.find("UsesMSync").esync, false, "a manually chosen MSync is left alone")
         expectEqual(try manager.profiles.find("Orphan").esync, false)
 
-        // Пользователь выключил ESync для проблемной игры: повторно он не включается.
+        // The user turned ESync off for a problematic game: it doesn't turn on again.
         var old = try manager.profiles.find("Old")
         old.esync = false
         try manager.profiles.save(old)
@@ -979,22 +979,22 @@ import KettikTestSupport
 
     @Test func testExplainsWhereLibrariesComeFrom() throws {
         let found = try unwrap(LogDiagnostics.diagnose(log).first { $0.id == "missing-dll" })
-        expectEqual(found.title, "Игре не хватает библиотек: MSVCP140.dll, VCRUNTIME140_1.dll, d3dx9_43.dll, bink2w64.dll")
+        expectEqual(found.title, "The game is missing libraries: MSVCP140.dll, VCRUNTIME140_1.dll, d3dx9_43.dll, bink2w64.dll")
         let lines = found.advice.split(separator: "\n").map(String.init)
         expectEqual(lines.count, 3)
-        expectTrue(lines[0].hasPrefix("MSVCP140.dll, VCRUNTIME140_1.dll — входит в Visual C++ Redistributable 2015–2022"))
-        expectTrue(lines[1].hasPrefix("d3dx9_43.dll — входит в DirectX End-User Runtime"))
-        expectTrue(lines[2].hasPrefix("bink2w64.dll — не системная библиотека Windows"))
-        expectTrue(lines[0].contains("кнопка «Установить Visual C++ 2015–2022»"), lines[0])
+        expectTrue(lines[0].hasPrefix("MSVCP140.dll, VCRUNTIME140_1.dll — part of Visual C++ Redistributable 2015–2022"))
+        expectTrue(lines[1].hasPrefix("d3dx9_43.dll — part of DirectX End-User Runtime"))
+        expectTrue(lines[2].hasPrefix("bink2w64.dll — not a Windows system library"))
+        expectTrue(lines[0].contains("the “Install Visual C++ 2015–2022” button"), lines[0])
         expectEqual(LogDiagnostics.neededComponents(log), [.vcrun2022])
         expectEqual(LogDiagnostics.neededComponents("err:module:import_dll Library d3dx9_43.dll"), [])
     }
 
     @Test func testKnownPackages() {
         expectEqual(LogDiagnostics.package(forLibrary: "msvcr100.dll"), "Visual C++ Redistributable 2010")
-        expectEqual(LogDiagnostics.package(forLibrary: "XINPUT1_3.dll"), "DirectX End-User Runtime (выпуск июня 2010)")
-        expectEqual(LogDiagnostics.package(forLibrary: "xinput1_4.dll"), nil, "xinput1_4 есть в самом Wine")
-        expectEqual(LogDiagnostics.package(forLibrary: "mscoree.dll"), ".NET (Wine Mono или .NET Framework)")
+        expectEqual(LogDiagnostics.package(forLibrary: "XINPUT1_3.dll"), "DirectX End-User Runtime (June 2010)")
+        expectEqual(LogDiagnostics.package(forLibrary: "xinput1_4.dll"), nil, "xinput1_4 ships with Wine itself")
+        expectEqual(LogDiagnostics.package(forLibrary: "mscoree.dll"), ".NET (Wine Mono or .NET Framework)")
     }
 }
 
@@ -1017,7 +1017,7 @@ import KettikTestSupport
         expectNil(PEImports.parse(Data("#!/bin/sh\necho hi\n".utf8)))
         expectNil(PEImports.parse(Data([0x4D, 0x5A])))
         var broken = PEBuilder.make(imports: ["d3d11.dll"])
-        broken[0x80] = 0  // испорчена подпись «PE»
+        broken[0x80] = 0  // break the "PE" signature
         expectNil(PEImports.parse(broken))
     }
 
@@ -1032,7 +1032,7 @@ import KettikTestSupport
         expectEqual(info.apis, [.d3d12, .d3d11])
         expectEqual(info.engine, "Unity")
         expectEqual(info.evidence, ["UnityPlayer.dll"])
-        expectEqual(info.summary, "DirectX 12, 64-бит, Unity")
+        expectEqual(info.summary, "DirectX 12, 64-bit, Unity")
     }
 
     @Test func testUnrealLauncherLeadsToRealProgram() throws {
@@ -1057,33 +1057,33 @@ import KettikTestSupport
             GameInspector.recommendedBottle(for: GameInspection(is64Bit: true, apis: [api], engine: nil, evidence: []),
                                             among: list)?.name
         }
-        expectEqual(pick(.d3d12), "main", "среди равных — main")
+        expectEqual(pick(.d3d12), "main", "among equals — main")
         expectEqual(pick(.d3d11), "main")
-        expectEqual(pick(.d3d11, [bottles[0]]), "dx", "без D3DMetal DX11 идёт в DXVK")
+        expectEqual(pick(.d3d11, [bottles[0]]), "dx", "without D3DMetal, DX11 goes to DXVK")
         expectEqual(pick(.d3d10), "dx")
-        expectNil(pick(.d3d12, [bottles[0]]), "DX12 без D3DMetal не подобрать")
-        expectNil(pick(.d3d9), "DX9 в любой бутылке идёт через WineD3D")
+        expectNil(pick(.d3d12, [bottles[0]]), "DX12 can't be matched without D3DMetal")
+        expectNil(pick(.d3d9), "DX9 goes through WineD3D in any bottle")
     }
 
     @Test func testRealTestProgramUsesDirectX11() throws {
         let exe = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("build/bench_test.exe")
-        guard FileManager.default.fileExists(atPath: exe.path) else { return }  // собирается mingw отдельно
+        guard FileManager.default.fileExists(atPath: exe.path) else { return }  // built separately with mingw
         let info = try unwrap(GameInspector.inspect(executable: exe))
         expectEqual(info.primaryAPI, .d3d11)
         expectEqual(info.is64Bit, true)
     }
 }
 
-/// Ошибка компонента, которую бросило выражение, или `nil`, если оно ничего не бросило.
+/// The component error thrown by the expression, or `nil` if it threw nothing.
 func expectThrowsError<T>(_ body: @autoclosure () throws -> T) -> ComponentError? {
-    do { _ = try body(); Issue.record("ожидалась ошибка"); return nil } catch { return error as? ComponentError }
+    do { _ = try body(); Issue.record("expected an error"); return nil } catch { return error as? ComponentError }
 }
 
 @Suite struct ComponentTests {
     static let hash = String(repeating: "ab", count: 32)
 
-    /// Поддельное скачивание: отдаёт программу Windows и запоминает, сколько раз его вызвали.
+    /// Fake download: serves a Windows program and remembers how many times it was called.
     final class FakeServer: @unchecked Sendable {
         let lock = NSLock()
         var calls: [URL] = []
@@ -1106,7 +1106,7 @@ func expectThrowsError<T>(_ body: @autoclosure () throws -> T) -> ComponentError
             }
         }
 
-        /// Адрес как у Microsoft: в пути лежит SHA-256 содержимого.
+        /// An address like Microsoft's: the path contains the SHA-256 of the content.
         static func microsoft(for content: Data) -> (URL) -> URL {
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("hash-\(UUID().uuidString)")
             try? content.write(to: file)
@@ -1120,11 +1120,11 @@ func expectThrowsError<T>(_ body: @autoclosure () throws -> T) -> ComponentError
         let good = URL(string: "https://download.visualstudio.microsoft.com/download/pr/x/\(Self.hash.uppercased())/VC_redist.x64.exe")!
         expectEqual(try ComponentDownloader.verifiedChecksum(good), Self.hash)
         expectThrows(try ComponentDownloader.verifiedChecksum(
-            URL(string: "http://download.visualstudio.microsoft.com/download/pr/x/\(Self.hash)/a.exe")!), "только HTTPS")
+            URL(string: "http://download.visualstudio.microsoft.com/download/pr/x/\(Self.hash)/a.exe")!), "HTTPS only")
         expectThrows(try ComponentDownloader.verifiedChecksum(
-            URL(string: "https://example.com/download/pr/x/\(Self.hash)/a.exe")!), "только сайт Microsoft")
+            URL(string: "https://example.com/download/pr/x/\(Self.hash)/a.exe")!), "Microsoft only")
         expectThrows(try ComponentDownloader.verifiedChecksum(
-            URL(string: "https://download.visualstudio.microsoft.com/download/pr/x/a.exe")!), "без суммы не ставим")
+            URL(string: "https://download.visualstudio.microsoft.com/download/pr/x/a.exe")!), "no checksum, no install")
     }
 
     @Test func testDownloadIsVerifiedAndCached() throws {
@@ -1139,9 +1139,9 @@ func expectThrowsError<T>(_ body: @autoclosure () throws -> T) -> ComponentError
         expectEqual(try Data(contentsOf: first), content)
         let second = try downloader.file(for: installer, component: .vcrun2022)
         expectEqual(second, first)
-        expectEqual(server.calls, [installer.url], "второй раз берётся из кеша")
+        expectEqual(server.calls, [installer.url], "the second time it comes from the cache")
 
-        // Испорченный файл в кеше скачивается заново.
+        // A damaged file in the cache is downloaded again.
         try Data("MZ broken".utf8).write(to: first)
         _ = try downloader.file(for: installer, component: .vcrun2022)
         expectEqual(server.calls.count, 2)
@@ -1152,7 +1152,7 @@ func expectThrowsError<T>(_ body: @autoclosure () throws -> T) -> ComponentError
         let box = try Sandbox()
         let installer = WindowsComponent.vcrun2022.installers[0]
         let tampered = FakeServer(content: PEBuilder.make(is64Bit: false),
-                                  finalURL: FakeServer.microsoft(for: Data("другое".utf8)))
+                                  finalURL: FakeServer.microsoft(for: Data("something else".utf8)))
         let cache = box.root.appendingPathComponent("cache")
         expectEqual(try? ComponentDownloader(cache: cache, fetch: tampered.fetch)
             .file(for: installer, component: .vcrun2022), nil)
@@ -1169,7 +1169,7 @@ func expectThrowsError<T>(_ body: @autoclosure () throws -> T) -> ComponentError
         try box.addDXVK()
         try box.manager.create(name: "games", runtimeID: "crossover")
         expectFalse(box.manager.isInstalled(.vcrun2022, bottle: "games"))
-        // Заглушки Wine, как в настоящей бутылке: одну установщик заменит, другую нет.
+        // Wine stubs as in a real bottle: the installer replaces one and not the other.
         let system32 = box.paths.prefix("games").appendingPathComponent("drive_c/windows/system32")
         try Self.wineStub.write(to: system32.appendingPathComponent("msvcp140.dll"))
         try Self.wineStub.write(to: system32.appendingPathComponent("vcamp140.dll"))
@@ -1183,22 +1183,22 @@ func expectThrowsError<T>(_ body: @autoclosure () throws -> T) -> ComponentError
         expectTrue(box.manager.isInstalled(.vcrun2022, bottle: "games"))
         let bottleDir = box.paths.bottleDirectory("games")
         let calls = box.read(bottleDir.appendingPathComponent("installer.calls")).split(separator: "\n")
-        expectEqual(calls.count, 2, "в 64-битную бутылку ставятся обе разрядности")
+        expectEqual(calls.count, 2, "a 64-bit bottle gets both architectures")
         expectTrue(calls[0].hasSuffix("VC_redist.x86.exe /install /quiet /norestart"), String(calls[0]))
-        expectTrue(calls[0].hasPrefix("Z:\\"), "путь передаётся как путь Windows")
+        expectTrue(calls[0].hasPrefix("Z:\\"), "the path is passed as a Windows path")
         expectTrue(box.read(bottleDir.appendingPathComponent("reg.calls")).hasPrefix("reg import Z:\\"))
         expectFalse(FileManager.default.fileExists(atPath: bottleDir.appendingPathComponent("vcrun2022-overrides.reg").path),
-                    "временный файл реестра убран")
+                    "the temporary registry file is removed")
         expectEqual(steps.count, 5)
-        expectTrue(steps[0].hasPrefix("Скачиваю VC_redist.x86.exe"), steps[0])
+        expectTrue(steps[0].hasPrefix("Downloading VC_redist.x86.exe"), steps[0])
         let fm = FileManager.default
         expectTrue(fm.fileExists(atPath: system32.appendingPathComponent("msvcp140.dll.wine-stub").path),
-                   "заменённая заглушка сохранена рядом")
+                   "the replaced stub is kept alongside")
         expectEqual(try Data(contentsOf: system32.appendingPathComponent("vcamp140.dll")), Self.wineStub,
-                    "заглушка, вместо которой ничего не встало, возвращена")
+                    "a stub not replaced by anything is put back")
         expectFalse(fm.fileExists(atPath: system32.appendingPathComponent("vcamp140.dll.wine-stub").path))
         let logs = try FileManager.default.contentsOfDirectory(atPath: box.paths.logs("games").path)
-        expectTrue(logs.contains { $0.hasPrefix("vcrun2022-") }, "у установки свой лог")
+        expectTrue(logs.contains { $0.hasPrefix("vcrun2022-") }, "the installation has its own log")
     }
 
     @Test func testAlreadyRegisteredPackageIsRepaired() throws {
@@ -1231,26 +1231,26 @@ func expectThrowsError<T>(_ body: @autoclosure () throws -> T) -> ComponentError
             try box.manager.install(.vcrun2022, bottle: "games",
                                     downloader: ComponentDownloader(cache: box.root.appendingPathComponent("cache"),
                                                                     fetch: server.fetch))
-            Issue.record("установка с кодом 1603 должна считаться неудачной")
+            Issue.record("an installation with code 1603 must count as failed")
         } catch let error as ComponentError {
             guard case .installerFailed(let name, let code, _) = error else { Issue.record("\(error)"); return }
             expectEqual(name, "VC_redist.x86.exe")
-            expectEqual(code, 1603 & 0xFF, "до macOS доходят младшие 8 бит кода Windows")
+            expectEqual(code, 1603 & 0xFF, "only the low 8 bits of the Windows code reach macOS")
         }
         expectFalse(box.manager.isInstalled(.vcrun2022, bottle: "games"))
         let stub = box.paths.prefix("games").appendingPathComponent("drive_c/windows/syswow64/msvcp140.dll")
-        expectEqual(try Data(contentsOf: stub), Self.wineStub, "после неудачи заглушка Wine на месте")
+        expectEqual(try Data(contentsOf: stub), Self.wineStub, "after a failure the Wine stub is in place")
     }
 
     @Test func testRebootAndNewerVersionCodesCountAsSuccess() throws {
         let vc = WindowsComponent.vcrun2022
         expectTrue(vc.isSuccess(exitCode: 0))
-        expectTrue(vc.isSuccess(exitCode: 3010 & 0xFF), "3010 — нужна перезагрузка")
-        expectTrue(vc.isSuccess(exitCode: 1638 & 0xFF), "1638 — уже стоит более новая версия")
+        expectTrue(vc.isSuccess(exitCode: 3010 & 0xFF), "3010 — restart required")
+        expectTrue(vc.isSuccess(exitCode: 1638 & 0xFF), "1638 — a newer version is already installed")
         expectFalse(vc.isSuccess(exitCode: 1603 & 0xFF))
         expectFalse(vc.isSuccess(exitCode: 1))
 
-        // Поддельный установщик завершается с кодом 3010: установка продолжается.
+        // The fake installer exits with code 3010: installation continues.
         let box = try Sandbox()
         try box.addRuntime(.crossover)
         try box.addDXVK()
@@ -1262,7 +1262,7 @@ func expectThrowsError<T>(_ body: @autoclosure () throws -> T) -> ComponentError
         let error = try unwrap(expectThrowsError(try box.manager.install(.vcrun2022, bottle: "games", downloader: downloader)))
         guard case .notInstalled = error else { Issue.record("\(error)"); return }
         let calls = box.read(box.paths.bottleDirectory("games").appendingPathComponent("installer.calls"))
-        expectEqual(calls.split(separator: "\n").count, 4, "после кода 3010 установка продолжается: восстановление и вторая разрядность")
+        expectEqual(calls.split(separator: "\n").count, 4, "after code 3010 installation continues: repair and the second architecture")
     }
 
     @Test func testRegistryFileFormat() {

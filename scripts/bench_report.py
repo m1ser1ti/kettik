@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Сводит журнал замеров Kettik в таблицу Markdown.
+"""Turns the Kettik benchmark journal into a Markdown table.
 
-    python3 scripts/bench_report.py                 все серии
-    python3 scripts/bench_report.py base/           только серии, метка которых начинается с «base/»
-    python3 scripts/bench_report.py base/ --latest  по одной, самой свежей, серии на каждую метку
-    python3 scripts/bench_report.py ab/ --merge     сложить все серии с одинаковой меткой
+    python3 scripts/bench_report.py                 all series
+    python3 scripts/bench_report.py base/           only series whose label starts with "base/"
+    python3 scripts/bench_report.py base/ --latest  one, the newest, series per label
+    python3 scripts/bench_report.py ab/ --merge     merge all series with the same label
 
-Журнал пишет команда «kettik bench»: по одной строке JSON на серию прогонов в
-~/Library/Application Support/Kettik/benchmarks/results.jsonl (или в $KETTIK_HOME/benchmarks/).
+The journal is written by "kettik bench": one JSON line per series of runs in
+~/Library/Application Support/Kettik/benchmarks/results.jsonl (or in $KETTIK_HOME/benchmarks/).
 """
 import json
 import os
@@ -49,7 +49,7 @@ def main() -> int:
     latest_only = "--latest" in sys.argv
     path = journal_path()
     if not path.exists():
-        print(f"Журнал замеров не найден: {path}", file=sys.stderr)
+        print(f"Benchmark journal not found: {path}", file=sys.stderr)
         return 1
 
     records = []
@@ -66,7 +66,7 @@ def main() -> int:
             newest[record.get("label", "")] = record
         records = list(newest.values())
     if "--merge" in sys.argv:
-        # Серии с одной меткой складываются: так сводятся чередующиеся прогоны сравнения А/Б.
+        # Series with the same label are merged: this combines interleaved A/B comparison runs.
         merged = {}
         for record in records:
             label = record.get("label", "")
@@ -78,11 +78,11 @@ def main() -> int:
                 merged[label] = dict(record)
         records = list(merged.values())
     if not records:
-        print("Нет серий с такой меткой.", file=sys.stderr)
+        print("No series with this label.", file=sys.stderr)
         return 1
 
-    print("| Метка | Сборка | Прогонов | FPS | 1 % худших | Кадр p99, мс | Работа, мс | Вывод, мс | "
-          "Разброс, % | Ядер | Память, МБ | Видеоядро, % | Нагрев |")
+    print("| Label | Build | Runs | FPS | 1% low | Frame p99, ms | Work, ms | Present, ms | "
+          "Spread, % | Cores | Memory, MB | GPU, % | Heat |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     order = {"nominal": 0, "fair": 1, "serious": 2, "critical": 3}
     for record in records:
@@ -90,8 +90,8 @@ def main() -> int:
         usage = record.get("usage", [])
         fps = stat(runs, "avg_fps")
         work = stat(runs, "work_ms_avg")
-        # Разброс считается по FPS: у сцен, упирающихся в видеоядро, работа на кадр близка к нулю,
-        # и её относительный разброс ни о чём не говорит.
+        # Spread is computed on FPS: in GPU-bound scenes the work per frame is close to zero,
+        # and its relative spread says nothing.
         spread = fps[1] if fps else 0.0
         cores = average(usage, "cpuCores")
         gpu = average(usage, "gpuAveragePercent")
@@ -103,7 +103,7 @@ def main() -> int:
               "{spread:.1f} | {cores} | {memory:.0f} | {gpu} | {thermal} |".format(
                   label=record.get("label") or "—", runtime=record.get("runtime", "?"),
                   graphics=record.get("graphics", "?"), count=len(runs),
-                  failed=f" (+{failed} сбой)" if failed else "",
+                  failed=f" (+{failed} failed)" if failed else "",
                   fps=cell(fps), low=cell(stat(runs, "low1_fps")), p99=cell(stat(runs, "frame_ms_p99"), 2),
                   work=cell(work, 2), present=cell(stat(runs, "present_ms_avg"), 2), spread=spread,
                   cores="—" if cores is None else f"{cores:.2f}", memory=memory,

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Графический интерфейс Windows, через который рисует игра.
+/// The Windows graphics API a game renders through.
 public enum GraphicsAPI: String, CaseIterable, Comparable, Sendable {
     case opengl, vulkan, d3d8, d3d9, d3d10, d3d11, d3d12
 
@@ -16,11 +16,11 @@ public enum GraphicsAPI: String, CaseIterable, Comparable, Sendable {
         }
     }
 
-    /// Порядок «новизны»: если игра умеет несколько интерфейсов, обычно она выбирает самый новый.
+    /// Order of "newness": if a game supports several APIs, it usually picks the newest one.
     private var rank: Int { Self.allCases.firstIndex(of: self)! }
     public static func < (lhs: GraphicsAPI, rhs: GraphicsAPI) -> Bool { lhs.rank < rhs.rank }
 
-    /// Какая библиотека Windows выдаёт этот интерфейс.
+    /// Which Windows library provides this API.
     static func from(dll: String) -> GraphicsAPI? {
         switch dll.lowercased() {
         case "d3d12.dll": return .d3d12
@@ -34,8 +34,8 @@ public enum GraphicsAPI: String, CaseIterable, Comparable, Sendable {
         }
     }
 
-    /// Какую графику бутылки лучше выбрать, по порядку предпочтения.
-    /// Пусто — интерфейс в любой бутылке идёт через WineD3D, и выбор бутылки на графику не влияет.
+    /// Which bottle graphics to prefer, in order of preference.
+    /// Empty means the API goes through WineD3D in any bottle, so the bottle choice does not affect graphics.
     public var preferredGraphics: [GraphicsBackend] {
         switch self {
         case .d3d12: return [.d3dmetal]
@@ -46,16 +46,16 @@ public enum GraphicsAPI: String, CaseIterable, Comparable, Sendable {
     }
 }
 
-/// Чтение таблицы импорта Windows-программы (формат PE): какие DLL она загружает при старте.
-/// Читаются только заголовки и таблица импорта, а не весь файл, поэтому это быстро и для файлов в гигабайты.
+/// Reads the import table of a Windows program (PE format): which DLLs it loads at startup.
+/// Only the headers and the import table are read, not the whole file, so it is fast even for multi-gigabyte files.
 public enum PEImports {
     public struct Result: Equatable, Sendable {
         public let is64Bit: Bool
-        /// Имена DLL в нижнем регистре, включая отложенную загрузку (delay-load).
+        /// Lowercased DLL names, including delay-loaded ones.
         public let dlls: [String]
     }
 
-    /// `nil`, если это не Windows-программа или файл повреждён.
+    /// `nil` if this is not a Windows program or the file is damaged.
     public static func read(_ url: URL) -> Result? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
@@ -72,7 +72,7 @@ public enum PEImports {
         }
     }
 
-    /// `read(смещение, длина)` возвращает не больше `длина` байт с этого места файла.
+    /// `read(offset, length)` returns at most `length` bytes from that position in the file.
     static func parse(read: (Int, Int) -> Data?) -> Result? {
         func bytes(_ offset: Int, _ count: Int) -> [UInt8]? {
             guard let data = read(offset, count), data.count == count else { return nil }
@@ -124,15 +124,15 @@ public enum PEImports {
         }
 
         var dlls: [String] = []
-        // Обычный импорт: записи по 20 байт, имя DLL по смещению 12, конец — запись из нулей.
+        // Regular imports: 20-byte entries, DLL name at offset 12, terminated by an all-zero entry.
         if let start = directory(1).flatMap(fileOffset) {
             for index in 0..<1024 {
                 guard let entry = bytes(start + index * 20, 20), entry.contains(where: { $0 != 0 }) else { break }
                 if let dll = name(at: u32(entry, 12)) { dlls.append(dll) }
             }
         }
-        // Отложенный импорт: записи по 32 байта, имя по смещению 4. В старом формате (бит 0 атрибутов
-        // не установлен) там не смещение, а адрес в памяти, из которого нужно вычесть базу образа.
+        // Delay imports: 32-byte entries, name at offset 4. In the old format (attribute bit 0
+        // not set) this is a virtual address rather than an RVA, so the image base is subtracted.
         if let start = directory(13).flatMap(fileOffset) {
             for index in 0..<1024 {
                 guard let entry = bytes(start + index * 32, 32), entry.contains(where: { $0 != 0 }) else { break }
@@ -146,31 +146,31 @@ public enum PEImports {
     }
 }
 
-/// Что удалось узнать об игре по её файлам, не запуская её.
+/// What could be learned about a game from its files without launching it.
 public struct GameInspection: Equatable, Sendable {
     public var is64Bit: Bool?
-    /// Найденные графические интерфейсы, от нового к старому.
+    /// Detected graphics APIs, newest first.
     public var apis: [GraphicsAPI]
-    /// Движок, если его видно по файлам: Unity или Unreal Engine.
+    /// Engine, if visible from the files: Unity or Unreal Engine.
     public var engine: String?
-    /// Файлы, в которых нашёлся графический интерфейс (путь относительно папки игры).
+    /// Files where a graphics API was found (paths relative to the game folder).
     public var evidence: [String]
 
     public var primaryAPI: GraphicsAPI? { apis.first }
 
-    /// Краткое описание для интерфейса, например «DirectX 11, 64-бит, Unity».
+    /// Short description for the UI, e.g. "DirectX 11, 64-bit, Unity".
     public var summary: String {
-        var parts: [String] = [primaryAPI?.displayName ?? "графика не определена"]
-        if let is64Bit { parts.append(is64Bit ? "64-бит" : "32-бит") }
+        var parts: [String] = [primaryAPI?.displayName ?? "graphics not detected"]
+        if let is64Bit { parts.append(is64Bit ? "64-bit" : "32-bit") }
         if let engine { parts.append(engine) }
         return parts.joined(separator: ", ")
     }
 }
 
 public enum GameInspector {
-    /// Смотрит импорт самой программы, а если графики там нет — библиотек рядом с ней и, для
-    /// Unreal Engine, настоящей программы игры в `<Игра>/Binaries/Win64`. Многие игры загружают
-    /// DirectX не напрямую, а через движок (UnityPlayer.dll) или запускают из маленькой «обёртки».
+    /// Looks at the program's own imports and, if there is no graphics API there, at the libraries next to it
+    /// and, for Unreal Engine, at the real game binary in `<Game>/Binaries/Win64`. Many games load
+    /// DirectX through the engine (UnityPlayer.dll) rather than directly, or start from a small "stub" launcher.
     public static func inspect(executable: URL, maxLibraries: Int = 40) -> GameInspection? {
         guard let main = PEImports.read(executable) else { return nil }
         let folder = executable.deletingLastPathComponent()
@@ -194,7 +194,7 @@ public enum GameInspector {
         }
 
         if found.isEmpty {
-            // Unreal Engine: рядом с «обёрткой» лежит папка Engine, а игра — в <Игра>/Binaries/Win64.
+            // Unreal Engine: the "stub" sits next to an Engine folder, and the game is in <Game>/Binaries/Win64.
             let unrealBinaries = siblings.filter { url in
                 (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
                     && url.lastPathComponent != "Engine"
@@ -228,12 +228,12 @@ public enum GameInspector {
         return path.hasPrefix(base) ? String(path.dropFirst(base.count)) : file.lastPathComponent
     }
 
-    /// Какую из бутылок лучше выбрать для игры: первую по предпочтению графики.
-    /// `nil` — подходящей нет или выбор на графику не влияет.
+    /// Which bottle suits the game best: the first one by graphics preference.
+    /// `nil` if none fits or the choice does not affect graphics.
     public static func recommendedBottle(for inspection: GameInspection, among bottles: [Bottle]) -> Bottle? {
         guard let api = inspection.primaryAPI else { return nil }
         for graphics in api.preferredGraphics {
-            // Среди равных предпочтительна бутылка main: её Kettik создаёт для игр по умолчанию.
+            // Among equal candidates prefer the "main" bottle: Kettik creates it for games by default.
             let candidates = bottles.filter { $0.graphics == graphics }
             if let best = candidates.first(where: { $0.name == "main" }) ?? candidates.first { return best }
         }

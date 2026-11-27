@@ -1,6 +1,6 @@
 import Foundation
 
-/// Расположение данных приложения на диске.
+/// Where the app keeps its data on disk.
 public struct AppPaths: Equatable, Sendable {
     public let home: URL
 
@@ -8,7 +8,7 @@ public struct AppPaths: Equatable, Sendable {
         self.home = home
     }
 
-    /// `$KETTIK_HOME`, иначе `~/Library/Application Support/Kettik`.
+    /// `$KETTIK_HOME`, otherwise `~/Library/Application Support/Kettik`.
     public static var defaultHome: URL {
         if let custom = ProcessInfo.processInfo.environment["KETTIK_HOME"], !custom.isEmpty {
             return URL(fileURLWithPath: custom)
@@ -24,8 +24,8 @@ public struct AppPaths: Equatable, Sendable {
     public func prefix(_ name: String) -> URL { bottleDirectory(name).appendingPathComponent("prefix") }
     public func logs(_ name: String) -> URL { bottleDirectory(name).appendingPathComponent("logs") }
     public func bottleFile(_ name: String) -> URL { bottleDirectory(name).appendingPathComponent("bottle.json") }
-    /// Кеш шейдеров DXVK для одной игры. Он привязан к профилю, а не к бутылке и не к папке игры:
-    /// файлы игры остаются нетронутыми, а кеш переживает пересоздание бутылки.
+    /// DXVK shader cache for one game. It belongs to the profile, not to the bottle or the game folder:
+    /// game files stay untouched, and the cache survives recreating the bottle.
     public var shaderCacheDirectory: URL { home.appendingPathComponent("shader-cache") }
     public func shaderCache(_ profile: UUID) -> URL {
         shaderCacheDirectory.appendingPathComponent(profile.uuidString.lowercased())
@@ -33,7 +33,7 @@ public struct AppPaths: Equatable, Sendable {
 }
 
 public enum BottleName {
-    /// Имя становится именем каталога, поэтому разрешён только безопасный набор символов.
+    /// The name becomes a directory name, so only a safe set of characters is allowed.
     public static func validate(_ name: String) throws {
         let allowed = CharacterSet(charactersIn:
             "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
@@ -121,7 +121,7 @@ public struct ProfileStore: Sendable {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// Ищет профиль по идентификатору или по имени (без учёта регистра).
+    /// Finds a profile by identifier or by name (case-insensitive).
     public func find(_ key: String) throws -> GameProfile {
         let all = list()
         if let uuid = UUID(uuidString: key), let byID = all.first(where: { $0.id == uuid }) { return byID }

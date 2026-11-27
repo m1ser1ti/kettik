@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import KettikCore
 
-/// Итог последнего запуска игры.
+/// Outcome of the last game launch.
 public struct RunSummary: Equatable, Sendable {
     public let exitCode: Int32
     public let timedOut: Bool
@@ -11,14 +11,14 @@ public struct RunSummary: Equatable, Sendable {
     public let finishedAt: Date
 
     public var statusText: String {
-        if stoppedByUser { return "Остановлено" }
-        if timedOut { return "Остановлено по таймауту" }
-        return exitCode == 0 ? "Завершено без ошибок" : "Завершено с кодом \(exitCode)"
+        if stoppedByUser { return "Stopped" }
+        if timedOut { return "Stopped after timeout" }
+        return exitCode == 0 ? "Finished without errors" : "Finished with code \(exitCode)"
     }
 }
 
-/// Хранит запущенный процесс так, чтобы его можно было остановить из другого потока,
-/// в том числе если остановку запросили раньше, чем процесс успел стартовать.
+/// Holds a running process so it can be stopped from another thread,
+/// including when the stop was requested before the process had started.
 final class ProcessBox: @unchecked Sendable {
     private let lock = NSLock()
     private var process: Process?
@@ -41,10 +41,10 @@ final class ProcessBox: @unchecked Sendable {
     }
 }
 
-/// Состояние приложения: игры, бутылки, запущенные процессы. Вся работа с Wine идёт в фоне.
-/// Какую бутылку предложить для новой игры и почему.
+/// App state: games, bottles, running processes. All Wine work happens in the background.
+/// Which bottle to suggest for a new game and why.
 public struct BottleSuggestion: Equatable, Sendable {
-    /// `nil` — подходящей бутылки нет или выбор на графику не влияет.
+    /// `nil` means no bottle fits or the choice doesn't affect graphics.
     public let bottle: String?
     public let note: String
 }
@@ -54,18 +54,18 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var runtimes: [Runtime] = []
     @Published public private(set) var dxvkAvailable = false
     @Published public private(set) var bottles: [Bottle] = []
-    /// Какие компоненты Microsoft установлены в каждую бутылку: имя бутылки → идентификаторы.
+    /// Which Microsoft components are installed in each bottle: bottle name → identifiers.
     @Published public private(set) var components: [String: Set<String>] = [:]
     @Published public private(set) var profiles: [GameProfile] = []
     @Published public var selection: UUID?
     @Published public private(set) var running: Set<UUID> = []
     @Published public private(set) var lastRun: [UUID: RunSummary] = [:]
-    /// Текст длительной операции («Создаю бутылку…»); `nil`, когда приложение свободно.
+    /// Text of a long-running operation ("Creating bottle…"); `nil` when the app is idle.
     @Published public private(set) var busy: String?
     @Published public var errorMessage: String?
 
     public let manager: BottleManager
-    /// Откуда брать установщики компонентов; `nil` — с сайта Microsoft. Тесты подставляют свой.
+    /// Where to get component installers; `nil` means from Microsoft. Tests substitute their own.
     public var componentDownloader: ComponentDownloader?
     private var currentLog: [UUID: URL] = [:]
     private var processes: [UUID: ProcessBox] = [:]
@@ -74,12 +74,12 @@ public final class AppModel: ObservableObject {
 
     public init(manager: BottleManager = BottleManager()) {
         self.manager = manager
-        // Играм, добавленным до появления ESync по умолчанию, он включается один раз при первом запуске.
+        // Games added before ESync became the default get it enabled once on first launch.
         manager.enableESyncInExistingProfiles()
         reload()
     }
 
-    // MARK: Чтение состояния
+    // MARK: Reading state
 
     public func reload() {
         runtimes = manager.locator.discover()
@@ -97,54 +97,54 @@ public final class AppModel: ObservableObject {
     public func profile(_ id: UUID) -> GameProfile? { profiles.first { $0.id == id } }
     public func bottle(named name: String) -> Bottle? { bottles.first { $0.name == name } }
 
-    /// Какие ускорители синхронизации умеет сборка Wine, на которой создана бутылка.
+    /// Which sync accelerators the Wine build of the bottle supports.
     public func syncSupport(forBottle name: String) -> SyncSupport {
         guard let bottle = bottle(named: name), let runtime = runtimes.first(where: { $0.id == bottle.runtimeID })
         else { return .none }
         return runtime.syncSupport
     }
 
-    /// Подсказка при выборе .exe: какую графику использует игра и какая бутылка ей подходит.
-    /// Читаются только заголовки файлов игры, ничего не запускается и не меняется.
+    /// Hint when choosing an .exe: which graphics API the game uses and which bottle suits it.
+    /// Only the headers of the game files are read; nothing is launched or changed.
     public func bottleSuggestion(forExecutable path: String) -> BottleSuggestion? {
         guard let inspection = GameInspector.inspect(executable: URL(fileURLWithPath: path)) else { return nil }
         let best = GameInspector.recommendedBottle(for: inspection, among: bottles)
-        var note = "Игра: \(inspection.summary)."
+        var note = "Game: \(inspection.summary)."
         if let best {
-            note += " Подходит бутылка «\(best.name)» — \(best.graphics.displayName)."
+            note += " Suggested bottle: “\(best.name)” — \(best.graphics.displayName)."
         } else if let api = inspection.primaryAPI, api.preferredGraphics.isEmpty {
-            note += " \(api.displayName) работает через WineD3D в любой бутылке."
+            note += " \(api.displayName) runs through WineD3D in any bottle."
         } else if let api = inspection.primaryAPI {
-            note += " Для неё лучше бутылка с графикой "
-                + api.preferredGraphics.map(\.displayName).joined(separator: " или ") + "."
+            note += " It works best in a bottle with "
+                + api.preferredGraphics.map(\.displayName).joined(separator: " or ") + " graphics."
         }
         return BottleSuggestion(bottle: best?.name, note: note)
     }
 
-    /// Бэкенды, которые можно выбрать для сборки на этой машине.
+    /// Backends that can be chosen for a build on this machine.
     public func graphicsOptions(for runtime: Runtime) -> [GraphicsBackend] {
         runtime.supportedGraphics.filter { $0 != .dxvk || dxvkAvailable }
     }
 
     public func statusText(for id: UUID) -> String {
         guard let profile = profile(id) else { return "" }
-        if running.contains(id) { return "Запущено" }
-        if bottle(named: profile.bottle) == nil { return "Бутылка «\(profile.bottle)» не найдена" }
-        return lastRun[id]?.statusText ?? "Готово к запуску"
+        if running.contains(id) { return "Running" }
+        if bottle(named: profile.bottle) == nil { return "Bottle “\(profile.bottle)” not found" }
+        return lastRun[id]?.statusText ?? "Ready to play"
     }
 
-    // MARK: Игры
+    // MARK: Games
 
     @discardableResult
     public func addGame(name: String, executable: String, bottle: String) -> GameProfile? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return report("Укажи название игры") }
-        guard !executable.isEmpty else { return report("Выбери файл .exe") }
-        guard self.bottle(named: bottle) != nil else { return report("Бутылка «\(bottle)» не найдена") }
+        guard !trimmed.isEmpty else { return report("Enter the game's name") }
+        guard !executable.isEmpty else { return report("Choose an .exe file") }
+        guard self.bottle(named: bottle) != nil else { return report("Bottle “\(bottle)” not found") }
         guard !profiles.contains(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) else {
-            return report("Игра с названием «\(trimmed)» уже есть")
+            return report("A game named “\(trimmed)” already exists")
         }
-        // ESync включается сразу, если сборка бутылки его умеет: по замерам это главный ускоритель.
+        // ESync is enabled right away if the bottle's build supports it: benchmarks show it's the main speed-up.
         var profile = GameProfile(name: trimmed, bottle: bottle, executable: executable)
         profile.esync = syncSupport(forBottle: bottle).esync
         do {
@@ -157,7 +157,7 @@ public final class AppModel: ObservableObject {
         return profile
     }
 
-    /// Сохраняет изменённые настройки игры. Пустое название не сохраняется.
+    /// Saves changed game settings. An empty name is not saved.
     public func update(_ profile: GameProfile) {
         guard let index = profiles.firstIndex(where: { $0.id == profile.id }), profiles[index] != profile else { return }
         guard !profile.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -171,7 +171,7 @@ public final class AppModel: ObservableObject {
 
     public func deleteGame(_ id: UUID) {
         guard !running.contains(id) else {
-            errorMessage = "Сначала останови игру"
+            errorMessage = "Stop the game first"
             return
         }
         do {
@@ -184,12 +184,12 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: Бутылки
+    // MARK: Bottles
 
     @discardableResult
     public func createBottle(name: String, runtimeID: String, graphics: GraphicsBackend? = nil) async -> Bool {
         guard busy == nil else { return false }
-        busy = "Создаю бутылку «\(name)»: это занимает около 30 секунд…"
+        busy = "Creating bottle “\(name)”: this takes about 30 seconds…"
         defer { busy = nil }
         let manager = self.manager
         do {
@@ -205,16 +205,16 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    /// Удаляет бутылку и профили игр, которые в ней запускались.
+    /// Deletes a bottle and the profiles of games that ran in it.
     @discardableResult
     public func deleteBottle(_ name: String) async -> Bool {
         guard busy == nil else { return false }
         let affected = profiles.filter { $0.bottle == name }
         guard !affected.contains(where: { running.contains($0.id) }) else {
-            errorMessage = "В этой бутылке запущена игра. Сначала останови её"
+            errorMessage = "A game is running in this bottle. Stop it first"
             return false
         }
-        busy = "Удаляю бутылку «\(name)»…"
+        busy = "Deleting bottle “\(name)”…"
         defer { busy = nil }
         let manager = self.manager
         do {
@@ -233,28 +233,28 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: Компоненты Microsoft
+    // MARK: Microsoft components
 
     public func hasComponent(_ component: WindowsComponent, bottle: String) -> Bool {
         components[bottle]?.contains(component.id) == true
     }
 
-    /// Текст подтверждения перед установкой: что скачается, откуда и куда поставится.
+    /// Confirmation text before installing: what will be downloaded, from where and where it goes.
     public static func installPrompt(_ component: WindowsComponent, bottle: String) -> String {
-        "Kettik скачает официальные установщики \(component.displayName) с сайта Microsoft "
-            + "(около \(component.downloadSizeMB) МБ), проверит их контрольные суммы и тихо установит в бутылку "
-            + "«\(bottle)». Установщики сохранятся, второй раз скачивать не придётся."
+        "Kettik will download the official \(component.displayName) installers from Microsoft "
+            + "(about \(component.downloadSizeMB) MB), verify their checksums and silently install them into bottle "
+            + "“\(bottle)”. The installers are kept, so they won't need to be downloaded again."
     }
 
-    /// Скачивает и ставит компонент в бутылку. Ход установки виден в строке состояния.
+    /// Downloads and installs a component into a bottle. Progress is shown in the status bar.
     @discardableResult
     public func install(_ component: WindowsComponent, bottle: String) async -> Bool {
         guard busy == nil else { return false }
         guard !profiles.contains(where: { $0.bottle == bottle && running.contains($0.id) }) else {
-            errorMessage = "В бутылке «\(bottle)» запущена игра. Сначала останови её"
+            errorMessage = "A game is running in bottle “\(bottle)”. Stop it first"
             return false
         }
-        busy = "Устанавливаю \(component.displayName) в «\(bottle)»…"
+        busy = "Installing \(component.displayName) into “\(bottle)”…"
         defer { busy = nil }
         let manager = self.manager
         let downloader = componentDownloader
@@ -275,7 +275,7 @@ public final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: Запуск
+    // MARK: Launching
 
     public func launch(_ id: UUID) {
         guard !running.contains(id), let profile = profile(id) else { return }
@@ -307,11 +307,11 @@ public final class AppModel: ObservableObject {
             lastRun[id] = RunSummary(exitCode: result.exitCode, timedOut: result.timedOut,
                                      stoppedByUser: stopped, logFile: logFile, finishedAt: Date())
         case .failure(let error):
-            errorMessage = "Не удалось запустить: \(error.localizedDescription)"
+            errorMessage = "Could not launch: \(error.localizedDescription)"
         }
     }
 
-    /// Останавливает игру и все процессы её бутылки.
+    /// Stops the game and all processes of its bottle.
     public func stop(_ id: UUID) {
         guard running.contains(id), let profile = profile(id) else { return }
         stopRequested.insert(id)
@@ -321,12 +321,12 @@ public final class AppModel: ObservableObject {
         Task.detached { try? manager.kill(name: bottle) }
     }
 
-    /// Ждёт завершения запущенной игры. Нужен тестам и закрытию приложения.
+    /// Waits for a running game to finish. Used by tests and when quitting the app.
     public func waitForRun(_ id: UUID) async {
         await runTasks[id]?.value
     }
 
-    // MARK: Лог
+    // MARK: Log
 
     public func logFile(for id: UUID) -> URL? {
         if let current = currentLog[id] { return current }
@@ -338,7 +338,7 @@ public final class AppModel: ObservableObject {
         logFile(for: id).map { LogReader.tail($0) } ?? ""
     }
 
-    /// Текстовый отчёт о последнем запуске: система, настройки, найденные проблемы, конец лога.
+    /// Text report about the last launch: system, settings, problems found, end of the log.
     public func diagnosticReport(for id: UUID) -> String {
         guard let profile = profile(id) else { return "" }
         return manager.report(for: profile, logFile: logFile(for: id))

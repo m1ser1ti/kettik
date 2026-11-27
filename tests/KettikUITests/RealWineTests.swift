@@ -4,21 +4,21 @@ import KettikTestSupport
 import Testing
 @testable import KettikUI
 
-/// Сквозная проверка на настоящем Wine: те же вызовы модели, что делают кнопки окна
-/// («Создать бутылку», «Добавить игру», «Играть», «Остановить»).
-/// Медленная (около минуты) и открывает окна на экране, поэтому включается отдельно:
+/// End-to-end check on a real Wine: the same model calls the window buttons make
+/// (“Create Bottle”, “Add Game”, “Play”, “Stop”).
+/// Slow (about a minute) and opens windows on screen, so it is enabled separately:
 ///   bash scripts/build_tests.sh
 ///   KETTIK_REAL_WINE=1 bash scripts/test.sh --filter RealWineTests
-/// Тесты идут по одному: они открывают окна и делят один экран.
+/// Tests run one at a time: they open windows and share one screen.
 @MainActor
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["KETTIK_REAL_WINE"] == "1",
-                             "KETTIK_REAL_WINE не задана"))
+                             "KETTIK_REAL_WINE is not set"))
 final class RealWineTests {
     private let home = URL(fileURLWithPath: NSTemporaryDirectory())
         .appendingPathComponent("kettik-real-\(UUID().uuidString)")
 
     deinit {
-        // Останавливаем всё, что могло остаться в тестовых бутылках, и убираем их.
+        // Stop everything that may be left in the test bottles and remove them.
         let manager = BottleManager(paths: AppPaths(home: home))
         for bottle in manager.bottles.list() { try? manager.kill(name: bottle.name) }
         try? FileManager.default.removeItem(at: home)
@@ -29,12 +29,12 @@ final class RealWineTests {
     }
 
     func gfxTest() throws -> String {
-        // Tests/KettikUITests/RealWineTests.swift → корень проекта на три уровня выше.
+        // Tests/KettikUITests/RealWineTests.swift → the project root is three levels up.
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let exe = root.appendingPathComponent("build/gfx_test.exe")
         guard FileManager.default.fileExists(atPath: exe.path) else {
-            throw MissingPrerequisite(description: "нет build/gfx_test.exe — сначала bash scripts/build_tests.sh")
+            throw MissingPrerequisite(description: "no build/gfx_test.exe — run bash scripts/build_tests.sh first")
         }
         return exe.path
     }
@@ -43,7 +43,7 @@ final class RealWineTests {
         let exe = try gfxTest()
         let model = AppModel(manager: BottleManager(paths: AppPaths(home: home)))
         guard model.runtimes.contains(where: { $0.id == runtimeID }) else {
-            throw MissingPrerequisite(description: "сборка \(runtimeID) не установлена")
+            throw MissingPrerequisite(description: "build \(runtimeID) is not installed")
         }
 
         let created = await model.createBottle(name: "t-\(runtimeID)", runtimeID: runtimeID)
@@ -62,10 +62,10 @@ final class RealWineTests {
         let output = (try? String(contentsOf: WineRunner.stdoutFile(for: summary.logFile), encoding: .utf8)) ?? ""
         expectEqual(summary.exitCode, 0, output)
         expectTrue(output.contains("RESULT PASS"), output)
-        expectTrue(output.contains("D3D11: кадр отрисован верно"), output)
-        expectEqual(model.statusText(for: game.id), "Завершено без ошибок")
+        expectTrue(output.contains("D3D11: frame rendered correctly"), output)
+        expectEqual(model.statusText(for: game.id), "Finished without errors")
         expectEqual(LogDiagnostics.diagnose(model.logTail(for: game.id)), [],
-                       "исправный запуск не должен показывать предупреждений")
+                       "a successful launch should not show warnings")
     }
 
     @Test func testD3DMetalThroughModel() async throws {
@@ -79,7 +79,7 @@ final class RealWineTests {
     @Test func testStopClosesRunningProgram() async throws {
         let model = AppModel(manager: BottleManager(paths: AppPaths(home: home)))
         guard model.runtimes.contains(where: { $0.id == "gptk" }) else {
-            throw MissingPrerequisite(description: "сборка gptk не установлена")
+            throw MissingPrerequisite(description: "the gptk build is not installed")
         }
         let created = await model.createBottle(name: "t-stop", runtimeID: "gptk")
         expectTrue(created, model.errorMessage ?? "")
@@ -87,13 +87,13 @@ final class RealWineTests {
 
         model.launch(game.id)
         try await Task.sleep(for: .seconds(5))
-        expectTrue(model.running.contains(game.id), "Блокнот должен оставаться открытым, пока его не остановят")
+        expectTrue(model.running.contains(game.id), "Notepad must stay open until it is stopped")
 
         let stopRequested = Date()
         model.stop(game.id)
         await model.waitForRun(game.id)
         expectLess(Date().timeIntervalSince(stopRequested), 15)
         expectEqual(model.lastRun[game.id]?.stoppedByUser, true)
-        expectEqual(model.statusText(for: game.id), "Остановлено")
+        expectEqual(model.statusText(for: game.id), "Stopped")
     }
 }

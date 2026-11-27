@@ -1,13 +1,13 @@
-// Нагрузочный бенчмарк Direct3D 11 для Wine-бутылки.
+// Direct3D 11 load benchmark for a Wine bottle.
 //
-// Имитирует три вида нагрузки настоящей игры, каждая со своей ручкой:
-//   --objects N   отдельные вызовы отрисовки с обновлением констант (нагрузка на процессор и слой D3D);
-//   --fill K      полноэкранные полупрозрачные слои (нагрузка на видеоядро, растёт с разрешением);
-//   --sync R      раунды «разбудить рабочие потоки и дождаться» за кадр (нагрузка на синхронизацию Wine,
-//                 то, что ускоряют ESync и MSync).
-// Прочее: --threads T, --seconds S, --warmup S, --width W, --height H, --fullscreen, --vsync, --plain.
+// Simulates three kinds of real-game load, each with its own knob:
+//   --objects N   separate draw calls with constant updates (load on the CPU and the D3D layer);
+//   --fill K      full-screen translucent layers (load on the GPU, grows with resolution);
+//   --sync R      "wake the worker threads and wait" rounds per frame (load on Wine synchronization,
+//                 which ESync and MSync speed up).
+// Other: --threads T, --seconds S, --warmup S, --width W, --height H, --fullscreen, --vsync, --plain.
 //
-// Печатает строки «BENCH имя=значение» и итог «RESULT PASS|FAIL». Код выхода 0 при успехе.
+// Prints "BENCH name=value" lines and a final "RESULT PASS|FAIL". Exit code 0 on success.
 #define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -42,7 +42,7 @@ static int die(const char *what, long code) {
     return 1;
 }
 
-// Вершинный шейдер общий. Поворот задаётся готовыми sin и cos: старый компилятор HLSL в Wine их не знает.
+// Shared vertex shader. Rotation is passed as precomputed sin and cos: the old HLSL compiler in Wine doesn't know them.
 #define SHADER_HEAD \
     "cbuffer C : register(b0) { float4 xform; float4 color; };\n" \
     "struct VSOut { float4 pos : SV_Position; float4 col : COLOR; float4 uv : TEXCOORD0; };\n" \
@@ -51,7 +51,7 @@ static int die(const char *what, long code) {
     "  o.pos = float4(p.x * xform.z - p.y * xform.w + xform.x, p.x * xform.w + p.y * xform.z + xform.y, 0.5, 1.0);\n" \
     "  o.col = color; o.uv = float4(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, 0.0, 0.0); return o; }\n"
 
-// Вариант с текстурой: три выборки с разным масштабом, как у материала с несколькими картами.
+// Textured variant: three samples at different scales, like a material with several maps.
 static const char *SHADER_TEX = SHADER_HEAD
     "Texture2D tex : register(t0);\n"
     "SamplerState smp : register(s0);\n"
@@ -63,7 +63,7 @@ static const char *SHADER_TEX = SHADER_HEAD
     "  float4 r = i.col * m + i.col * i.col * (1.0 - m) * 0.25;\n"
     "  r.w = i.col.w; return r; }\n";
 
-// Запасной вариант без текстур: только арифметика, работает на любом компиляторе.
+// Fallback without textures: arithmetic only, works with any compiler.
 static const char *SHADER_PLAIN = SHADER_HEAD
     "float4 ps(VSOut i) : SV_Target {\n"
     "  float d = (i.uv.x - 0.5) * (i.uv.x - 0.5) + (i.uv.y - 0.5) * (i.uv.y - 0.5);\n"
@@ -72,7 +72,7 @@ static const char *SHADER_PLAIN = SHADER_HEAD
     "  r = r * (1.0 - d * 0.5) + r * r * d * 0.5;\n"
     "  r.w = i.col.w; return r; }\n";
 
-// ---------- рабочие потоки ----------
+// ---------- worker threads ----------
 
 static HANDLE start_event[MAX_THREADS], done_event[MAX_THREADS];
 static CRITICAL_SECTION shared_lock;
@@ -98,11 +98,11 @@ static void sync_rounds(int rounds) {
     }
 }
 
-// ---------- статистика ----------
+// ---------- statistics ----------
 
 static double frame_ms[MAX_FRAMES];
-// Время от начала кадра до вызова Present: работа самой программы и слоя Direct3D на процессоре.
-// Остаток кадра — ожидание вывода (видеоядро и ограничение частоты экрана).
+// Time from frame start to the Present call: the program's own work and the Direct3D layer on the CPU.
+// The rest of the frame is waiting for presentation (GPU and display refresh limit).
 static double work_ms[MAX_FRAMES];
 static double sorted_ms[MAX_FRAMES];
 
@@ -116,7 +116,7 @@ static double percentile(int count, double p) {
     return sorted_ms[index < 0 ? 0 : index >= count ? count - 1 : index];
 }
 
-// Средний FPS по самой медленной доле кадров (например, 0.01 — «1 % худших»).
+// Average FPS over the slowest share of frames (e.g. 0.01 is the "1% low").
 static double low_fps(int count, double share) {
     int n = (int)(count * share);
     double sum = 0;
@@ -149,7 +149,7 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[i], "--fullscreen")) { opt_fullscreen = 1; continue; }
         if (!strcmp(argv[i], "--vsync")) { opt_vsync = 1; continue; }
         if (!strcmp(argv[i], "--plain")) { opt_plain = 1; continue; }
-        printf("FAIL  неизвестный параметр %s\nRESULT FAIL\n", argv[i]);
+        printf("FAIL  unknown parameter %s\nRESULT FAIL\n", argv[i]);
         return 2;
     }
     if (opt_threads < 1) opt_threads = 1;
@@ -178,7 +178,7 @@ int main(int argc, char **argv) {
         hwnd = CreateWindowA("kettik_bench", "Kettik bench", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40,
                              r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
     }
-    if (!hwnd) return die("окно не создано", GetLastError());
+    if (!hwnd) return die("window not created", GetLastError());
     pump();
 
     DXGI_SWAP_CHAIN_DESC sd;
@@ -199,9 +199,9 @@ int main(int argc, char **argv) {
     ID3D11DeviceContext *ctx = NULL;
     HRESULT hr = D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, want, 2,
                                                D3D11_SDK_VERSION, &sd, &sc, &dev, &got, &ctx);
-    if (FAILED(hr)) return die("D3D11: создание устройства", hr);
+    if (FAILED(hr)) return die("D3D11: device creation", hr);
 
-    char adapter[160] = "неизвестен";
+    char adapter[160] = "unknown";
     IDXGIDevice *dxgi = NULL;
     if (SUCCEEDED(ID3D11Device_QueryInterface(dev, &IID_IDXGIDevice, (void **)&dxgi))) {
         IDXGIAdapter *ad = NULL;
@@ -219,7 +219,7 @@ int main(int argc, char **argv) {
     if (SUCCEEDED(hr)) hr = ID3D11Device_CreateRenderTargetView(dev, (ID3D11Resource *)bb, NULL, &rtv);
     if (FAILED(hr)) return die("D3D11: render target", hr);
 
-    // Шейдеры: сначала вариант с текстурой, при неудаче компиляции — запасной.
+    // Shaders: the textured variant first, the fallback if compilation fails.
     const char *shader_name = "tex";
     const char *source = opt_plain ? SHADER_PLAIN : SHADER_TEX;
     ID3DBlob *vsb = NULL, *psb = NULL, *err = NULL;
@@ -234,7 +234,7 @@ int main(int argc, char **argv) {
     if (SUCCEEDED(hr)) hr = D3DCompile(source, strlen(source), "bench", NULL, NULL, "vs", "vs_4_0", 0, 0, &vsb, &err);
     if (FAILED(hr)) {
         if (err) printf("      %s\n", (const char *)ID3D10Blob_GetBufferPointer(err));
-        return die("D3D11: компиляция шейдеров", hr);
+        return die("D3D11: shader compilation", hr);
     }
 
     ID3D11VertexShader *vs = NULL;
@@ -246,9 +246,9 @@ int main(int argc, char **argv) {
     hr = ID3D11Device_CreateVertexShader(dev, ID3D10Blob_GetBufferPointer(vsb), ID3D10Blob_GetBufferSize(vsb), NULL, &vs);
     if (SUCCEEDED(hr)) hr = ID3D11Device_CreatePixelShader(dev, ID3D10Blob_GetBufferPointer(psb), ID3D10Blob_GetBufferSize(psb), NULL, &ps);
     if (SUCCEEDED(hr)) hr = ID3D11Device_CreateInputLayout(dev, ied, 1, ID3D10Blob_GetBufferPointer(vsb), ID3D10Blob_GetBufferSize(vsb), &il);
-    if (FAILED(hr)) return die("D3D11: создание шейдеров", hr);
+    if (FAILED(hr)) return die("D3D11: shader creation", hr);
 
-    // Квадрат из двух треугольников.
+    // A quad made of two triangles.
     static const float quad[12] = { -1, -1, -1, 1, 1, 1, -1, -1, 1, 1, 1, -1 };
     D3D11_BUFFER_DESC bd;
     memset(&bd, 0, sizeof bd);
@@ -258,7 +258,7 @@ int main(int argc, char **argv) {
     ID3D11Buffer *vb = NULL, *cb = NULL;
     hr = ID3D11Device_CreateBuffer(dev, &bd, &init, &vb);
 
-    // Один динамический буфер констант, перезаписываемый перед каждым вызовом отрисовки, как в играх.
+    // One dynamic constant buffer, rewritten before every draw call, like in games.
     float constants[8];
     memset(&bd, 0, sizeof bd);
     bd.ByteWidth = sizeof constants;
@@ -287,7 +287,7 @@ int main(int argc, char **argv) {
     blend.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
     ID3D11BlendState *alpha = NULL;
     if (SUCCEEDED(hr)) hr = ID3D11Device_CreateBlendState(dev, &blend, &alpha);
-    if (FAILED(hr)) return die("D3D11: создание буферов и состояний", hr);
+    if (FAILED(hr)) return die("D3D11: buffer and state creation", hr);
 
     ID3D11ShaderResourceView *srv = NULL;
     ID3D11SamplerState *sampler = NULL;
@@ -323,7 +323,7 @@ int main(int argc, char **argv) {
         smp.MaxLOD = D3D11_FLOAT32_MAX;
         if (SUCCEEDED(hr)) hr = ID3D11Device_CreateSamplerState(dev, &smp, &sampler);
         free(pixels);
-        if (FAILED(hr)) return die("D3D11: создание текстуры", hr);
+        if (FAILED(hr)) return die("D3D11: texture creation", hr);
     }
 
     InitializeCriticalSection(&shared_lock);
@@ -332,10 +332,10 @@ int main(int argc, char **argv) {
         start_event[i] = CreateEventA(NULL, FALSE, FALSE, NULL);
         done_event[i] = CreateEventA(NULL, FALSE, FALSE, NULL);
         threads[i] = CreateThread(NULL, 0, worker, (void *)(INT_PTR)i, 0, NULL);
-        if (!start_event[i] || !done_event[i] || !threads[i]) return die("рабочие потоки не созданы", GetLastError());
+        if (!start_event[i] || !done_event[i] || !threads[i]) return die("worker threads not created", GetLastError());
     }
 
-    printf("INFO  Видеоадаптер: %s\n", adapter);
+    printf("INFO  Video adapter: %s\n", adapter);
     printf("BENCH resolution=%dx%d\nBENCH fullscreen=%d\nBENCH vsync=%d\nBENCH shader=%s\n",
            opt_width, opt_height, opt_fullscreen, opt_vsync, shader_name);
     printf("BENCH objects=%d\nBENCH fill=%d\nBENCH sync=%d\nBENCH threads=%d\nBENCH warmup_s=%d\n",
@@ -455,7 +455,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < opt_threads; i++) SetEvent(start_event[i]);
     WaitForMultipleObjects(opt_threads, threads, TRUE, 2000);
 
-    if (frames < 10) return die("слишком мало кадров для статистики", frames);
+    if (frames < 10) return die("too few frames for statistics", frames);
 
     double sum = 0, sum_squares = 0;
     for (int i = 0; i < frames; i++) sum += frame_ms[i];
@@ -487,10 +487,10 @@ int main(int argc, char **argv) {
     printf("BENCH work_ms_p50=%.3f\n", percentile(frames, 0.5));
     printf("BENCH work_ms_p99=%.3f\n", percentile(frames, 0.99));
     printf("BENCH present_ms_avg=%.3f\n", (sum - work_sum) / frames);
-    // Сколько кадров в секунду давала бы одна только работа на процессоре, без ожидания вывода.
+    // How many frames per second the CPU work alone would give, without waiting for presentation.
     printf("BENCH work_fps=%.2f\n", 1000.0 * frames / work_sum);
     printf("BENCH window_fps=");
-    // Последнее окно обычно неполное, поэтому в ряд не попадает.
+    // The last window is usually incomplete, so it isn't included in the series.
     int full_windows = (int)(measured_s / WINDOW_SECONDS);
     if (full_windows > window_count) full_windows = window_count;
     for (int i = 0; i < full_windows; i++) printf("%s%.1f", i ? "," : "", (double)window_frames[i] / WINDOW_SECONDS);

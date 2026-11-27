@@ -6,14 +6,14 @@ import Foundation
 import Testing
 @testable import KettikUI
 
-/// Отрисовывает окна приложения в PNG, чтобы интерфейс можно было посмотреть без запуска приложения.
-/// Картинка приблизительная: боковой список игр и часть цветов этим способом не передаются.
-/// Она годится, чтобы проверить состав и расположение элементов, но не внешний вид.
-/// Работает только при заданной переменной KETTIK_SNAPSHOT_DIR, в обычном прогоне тестов пропускается:
+/// Renders app windows to PNG so the UI can be inspected without launching the app.
+/// The image is approximate: the sidebar game list and some colors don't come through this way.
+/// It is good for checking which elements are present and where, but not how they look.
+/// Runs only when KETTIK_SNAPSHOT_DIR is set; skipped in a regular test run:
 ///   KETTIK_SNAPSHOT_DIR=build/snapshots bash scripts/test.sh --filter SnapshotTests
 @MainActor
 @Suite(.serialized, .enabled(if: !(ProcessInfo.processInfo.environment["KETTIK_SNAPSHOT_DIR"] ?? "").isEmpty,
-                             "KETTIK_SNAPSHOT_DIR не задана"))
+                             "KETTIK_SNAPSHOT_DIR is not set"))
 final class SnapshotTests {
     private var sandboxes: [Sandbox] = []
 
@@ -33,12 +33,12 @@ final class SnapshotTests {
         window.contentView = hosting
         hosting.wantsLayer = true
         window.orderBack(nil)
-        // SwiftUI раскладывает и подгружает содержимое за несколько проходов цикла событий.
+        // SwiftUI lays out and loads content over several run loop passes.
         for _ in 0..<8 {
             hosting.layoutSubtreeIfNeeded()
             RunLoop.current.run(until: Date().addingTimeInterval(0.15))
         }
-        // Рисуем дерево слоёв целиком: cacheDisplay не захватывает текст и кнопки SwiftUI.
+        // Render the whole layer tree: cacheDisplay doesn't capture SwiftUI text and buttons.
         let scale: CGFloat = 2
         let width = Int(size.width * scale), height = Int(size.height * scale)
         let context = try unwrap(CGContext(
@@ -47,7 +47,7 @@ final class SnapshotTests {
         context.setFillColor(NSColor.windowBackgroundColor.usingColorSpace(.deviceRGB)?.cgColor ?? .white)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         context.scaleBy(x: scale, y: scale)
-        // Слой окна SwiftUI перевёрнут относительно системы координат CoreGraphics.
+        // The SwiftUI window layer is flipped relative to the CoreGraphics coordinate system.
         context.translateBy(x: 0, y: size.height)
         context.scaleBy(x: 1, y: -1)
         try unwrap(hosting.layer).render(in: context)

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Копирует DLL из пакета DXVK в бутылку. Исходные файлы Wine сохраняются рядом как `*.orig`.
+/// Copies DLLs from the DXVK package into a bottle. The original Wine files are kept alongside as `*.orig`.
 public enum DXVKInstaller {
     static let layout: [(source: String, destination: String)] = [
         ("x64", "drive_c/windows/system32"),
@@ -8,7 +8,7 @@ public enum DXVKInstaller {
     ]
     static let dlls = ["d3d11.dll", "d3d10core.dll"]
 
-    /// Возвращает список установленных файлов.
+    /// Returns the list of installed files.
     @discardableResult
     public static func install(from dxvk: URL, intoPrefix prefix: URL) throws -> [URL] {
         let fm = FileManager.default
@@ -37,12 +37,12 @@ public enum DXVKInstaller {
     }
 }
 
-/// Поддержка .NET в бутылке через Wine Mono, который лежит внутри сборки Wine.
+/// .NET support in a bottle through Wine Mono, which ships inside the Wine build.
 ///
-/// Сам Mono используется прямо из `share/wine/mono`, но без пакета поддержки в бутылке нет
-/// ни каталога `Microsoft.NET`, ни ключей реестра, и установщики на .NET (например, EA app) падают.
+/// Mono itself is used straight from `share/wine/mono`, but without the support package the bottle has
+/// neither a `Microsoft.NET` directory nor registry keys, and .NET-based installers (such as the EA app) crash.
 public enum MonoSupport {
-    /// Пакет `winemono-support.msi` самой новой версии Mono в сборке или `nil`, если Mono в ней нет.
+    /// The `winemono-support.msi` package of the newest Mono version in the build, or `nil` if the build has no Mono.
     public static func installer(in runtime: Runtime) -> URL? {
         let monoRoot = runtime.root.appendingPathComponent("share/wine/mono")
         let versions = (try? FileManager.default.contentsOfDirectory(atPath: monoRoot.path)) ?? []
@@ -53,22 +53,22 @@ public enum MonoSupport {
             .first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
-    /// Путь macOS в виде, понятном Windows-программам: Wine показывает корень диска как `Z:`.
+    /// A macOS path in a form Windows programs understand: Wine exposes the disk root as `Z:`.
     public static func windowsPath(_ url: URL) -> String {
         "Z:" + url.path.replacingOccurrences(of: "/", with: "\\")
     }
 
-    /// Установлен ли пакет поддержки в бутылку.
+    /// Whether the support package is installed in the bottle.
     public static func isInstalled(inPrefix prefix: URL) -> Bool {
         FileManager.default.fileExists(
             atPath: prefix.appendingPathComponent("drive_c/windows/Microsoft.NET").path)
     }
 }
 
-/// Режим синхронизации потоков, с которым запущен Wine в бутылке.
+/// The thread synchronization mode Wine is running with in a bottle.
 ///
-/// Все программы одной бутылки обслуживает один сервер Wine, и режим выбирается при его старте.
-/// Программа с другим режимом не запускается вовсе («Failed to open esync shared memory file»).
+/// All programs in a bottle are served by one Wine server, and the mode is chosen when it starts.
+/// A program with a different mode does not start at all ("Failed to open esync shared memory file").
 public struct SyncMode: Equatable, Sendable {
     public var esync: Bool
     public var msync: Bool
@@ -78,8 +78,8 @@ public struct SyncMode: Equatable, Sendable {
         self.msync = msync
     }
 
-    /// Режим, который получится из окружения запуска на данной сборке. Неподдерживаемые
-    /// ускорители не считаются: Wine такую переменную просто не читает.
+    /// The mode that results from the launch environment on a given build. Unsupported
+    /// accelerators don't count: Wine simply doesn't read such a variable.
     public init(environment: [String: String], support: SyncSupport) {
         esync = support.esync && environment["WINEESYNC"] == "1"
         msync = support.msync && environment["WINEMSYNC"] == "1"
@@ -97,10 +97,10 @@ public struct SyncMode: Equatable, Sendable {
 
     public var displayName: String {
         switch (esync, msync) {
-        case (false, false): return "без ускорителей"
+        case (false, false): return "no accelerators"
         case (true, false): return "ESync"
         case (false, true): return "MSync"
-        case (true, true): return "ESync и MSync"
+        case (true, true): return "ESync and MSync"
         }
     }
 
@@ -110,25 +110,25 @@ public struct SyncMode: Equatable, Sendable {
     }
 }
 
-/// Запуск, для которого уже найдены бутылка и сборка Wine и вычислен план.
+/// A launch for which the bottle and Wine build have been found and the plan computed.
 public struct PreparedLaunch: Equatable, Sendable {
     public let plan: LaunchPlan
     public let runtime: Runtime
     public let prefix: URL
 }
 
-/// Операции над бутылками: создание, удаление, запуск программ, остановка.
+/// Bottle operations: create, delete, run programs, stop.
 public struct BottleManager: Sendable {
     public let paths: AppPaths
     public let locator: RuntimeLocator
     public let runner: WineRunner
-    /// Сколько секунд ждать инициализацию бутылки (`wineboot --init`).
+    /// How many seconds to wait for bottle initialization (`wineboot --init`).
     public let initTimeout: TimeInterval
-    /// Сколько секунд ждать, пока завершится сервер Wine от предыдущего запуска с другим режимом синхронизации.
+    /// How many seconds to wait for the Wine server of a previous launch with another sync mode to exit.
     public let syncSettleTimeout: TimeInterval
 
-    /// Windows-программы не открывают пути длиннее 260 символов. Wine при инициализации читает
-    /// свой `share/wine/wine.inf` по полному пути и на более длинном зацикливается.
+    /// Windows programs can't open paths longer than 260 characters. During initialization Wine reads
+    /// its `share/wine/wine.inf` by full path and loops forever on a longer one.
     public static let maxRuntimePathLength = 240
 
     public init(paths: AppPaths = AppPaths(), locator: RuntimeLocator = RuntimeLocator(),
@@ -151,8 +151,8 @@ public struct BottleManager: Sendable {
         return runtime
     }
 
-    /// Создаёт бутылку: каталог, Wine prefix (`wineboot --init`), при необходимости DXVK.
-    /// - Parameter graphics: `nil` — бэкенд по умолчанию для выбранной сборки.
+    /// Creates a bottle: directory, Wine prefix (`wineboot --init`), DXVK if needed.
+    /// - Parameter graphics: `nil` means the default backend for the chosen build.
     @discardableResult
     public func create(name: String, runtimeID: String, graphics: GraphicsBackend? = nil) throws -> Bottle {
         try BottleName.validate(name)
@@ -175,21 +175,21 @@ public struct BottleManager: Sendable {
         let bottle = Bottle(name: name, runtimeID: runtimeID, graphics: chosen)
         try FileManager.default.createDirectory(at: paths.bottleDirectory(name), withIntermediateDirectories: true)
 
-        // mscoree и mshtml отключены на время инициализации, чтобы Wine не показывал окна
-        // с предложением скачать Mono и Gecko. Графические переопределения здесь не нужны.
+        // mscoree and mshtml are disabled during initialization so that Wine doesn't show windows
+        // offering to download Mono and Gecko. Graphics overrides aren't needed here.
         var initBottle = bottle
         initBottle.graphics = .wined3d
         let plan = LaunchPlanner.plan(
             command: ["wineboot", "--init"], bottle: initBottle, runtime: runtime, paths: paths,
             extraOverrides: ["mscoree": "", "mshtml": ""], logPrefix: "init")
-        // При таймауте останавливаем сервер Wine: иначе зависший wineboot остаётся работать,
-        // а ожидание `--wait` ниже никогда не закончится.
+        // On timeout stop the Wine server: otherwise a hung wineboot keeps running,
+        // and the `--wait` below never finishes.
         let prefix = paths.prefix(name)
         let result = try runner.run(plan, timeout: initTimeout, onTimeout: {
             runner.wineserver(["-k"], runtime: runtime, prefix: prefix)
         })
-        // После неудачи недоделанный prefix убираем, а логи оставляем: по ним видно причину,
-        // и то же имя можно использовать снова.
+        // After a failure remove the half-made prefix but keep the logs: they show the cause,
+        // and the same name can be used again.
         guard !result.timedOut else {
             try? FileManager.default.removeItem(at: prefix)
             throw KettikError.initTimedOut(log: plan.logFile.path)
@@ -201,8 +201,8 @@ public struct BottleManager: Sendable {
             throw KettikError.initFailed(exitCode: result.exitCode, log: plan.logFile.path)
         }
 
-        // Сбой здесь не отменяет создание: бутылка годится для игр и без .NET.
-        // Результат виден по `hasDotNet(name:)`.
+        // A failure here doesn't cancel creation: the bottle works for games without .NET too.
+        // The result is visible through `hasDotNet(name:)`.
         _ = try? installDotNet(bottle: initBottle, runtime: runtime)
 
         if let dxvk {
@@ -212,14 +212,14 @@ public struct BottleManager: Sendable {
         return bottle
     }
 
-    /// Каталог остался от неудачного создания: в нём нет ни описания бутылки, ни prefix (только логи).
+    /// The directory is left over from a failed creation: it has neither a bottle description nor a prefix (only logs).
     func isFailedLeftover(_ name: String) -> Bool {
         let fm = FileManager.default
         return !fm.fileExists(atPath: paths.bottleFile(name).path) && !fm.fileExists(atPath: paths.prefix(name).path)
     }
 
-    /// Ставит в бутылку пакет поддержки Wine Mono из её сборки Wine.
-    /// - Returns: `false`, если в сборке нет Mono или установка не удалась.
+    /// Installs the Wine Mono support package from the bottle's Wine build.
+    /// - Returns: `false` if the build has no Mono or the installation failed.
     @discardableResult
     func installDotNet(bottle: Bottle, runtime: Runtime) throws -> Bool {
         guard let installer = MonoSupport.installer(in: runtime) else { return false }
@@ -234,12 +234,12 @@ public struct BottleManager: Sendable {
         return result.exitCode == 0 && !result.timedOut && MonoSupport.isInstalled(inPrefix: prefix)
     }
 
-    /// Есть ли в бутылке поддержка .NET (Wine Mono).
+    /// Whether the bottle has .NET support (Wine Mono).
     public func hasDotNet(name: String) -> Bool {
         MonoSupport.isInstalled(inPrefix: paths.prefix(name))
     }
 
-    /// Подключает .NET в уже существующей бутылке.
+    /// Adds .NET to an existing bottle.
     @discardableResult
     public func addDotNet(name: String) throws -> Bool {
         let bottle = try bottles.load(name)
@@ -248,13 +248,13 @@ public struct BottleManager: Sendable {
         return try installDotNet(bottle: plain, runtime: try runtime(for: bottle))
     }
 
-    /// Останавливает все процессы бутылки.
+    /// Stops all processes of the bottle.
     public func kill(name: String) throws {
         let bottle = try bottles.load(name)
         runner.wineserver(["-k"], runtime: try runtime(for: bottle), prefix: paths.prefix(name))
     }
 
-    /// Удаляет бутылку вместе со всем её содержимым (включая установленные в неё игры и сохранения).
+    /// Deletes the bottle with all its contents (including games and saves installed into it).
     public func delete(name: String) throws {
         try BottleName.validate(name)
         guard bottles.exists(name) else { throw KettikError.bottleNotFound(name) }
@@ -262,13 +262,13 @@ public struct BottleManager: Sendable {
         try FileManager.default.removeItem(at: paths.bottleDirectory(name))
     }
 
-    /// Готовит запуск игры: проверяет бутылку и сборку Wine, вычисляет план.
-    /// План известен до старта, поэтому интерфейс может сразу показывать нужный лог.
+    /// Prepares a game launch: checks the bottle and Wine build, computes the plan.
+    /// The plan is known before start, so the UI can show the right log immediately.
     public func prepare(profile: GameProfile, now: Date = Date()) throws -> PreparedLaunch {
         let bottle = try bottles.load(profile.bottle)
         let runtime = try runtime(for: bottle)
         if bottle.graphics == .dxvk {
-            // DXVK сам каталог кеша не создаёт и без него просто не сохраняет шейдеры.
+            // DXVK doesn't create the cache directory itself and simply doesn't save shaders without it.
             try FileManager.default.createDirectory(at: paths.shaderCache(profile.id), withIntermediateDirectories: true)
         }
         return PreparedLaunch(
@@ -276,7 +276,7 @@ public struct BottleManager: Sendable {
             runtime: runtime, prefix: paths.prefix(bottle.name))
     }
 
-    /// Выполняет подготовленный запуск и ждёт завершения программы.
+    /// Runs a prepared launch and waits for the program to finish.
     public func run(_ launch: PreparedLaunch, timeout: TimeInterval? = nil,
                     onStart: ((Process) -> Void)? = nil) throws -> RunResult {
         let plan = settleSyncMode(launch.plan, runtime: launch.runtime, prefix: launch.prefix)
@@ -285,21 +285,21 @@ public struct BottleManager: Sendable {
         })
     }
 
-    /// Файл, в котором записан режим синхронизации последнего запуска в бутылке.
+    /// File recording the sync mode of the last launch in the bottle.
     func syncModeFile(prefix: URL) -> URL {
         prefix.deletingLastPathComponent().appendingPathComponent("sync-mode")
     }
 
-    /// Режим синхронизации последнего запуска в бутылке или `nil`, если в ней ещё ничего не запускали.
+    /// Sync mode of the last launch in the bottle, or `nil` if nothing has run in it yet.
     public func lastSyncMode(bottle name: String) -> SyncMode? {
         (try? String(contentsOf: syncModeFile(prefix: paths.prefix(name)), encoding: .utf8))
             .flatMap(SyncMode.init(description:))
     }
 
-    /// Приводит режим синхронизации запуска в согласие с тем, что уже работает в бутылке.
+    /// Brings the launch's sync mode in line with what is already running in the bottle.
     ///
-    /// Если прошлый запуск был в другом режиме, ждём, пока его сервер Wine завершится (обычно пара секунд).
-    /// Если сервер занят другой программой, запускаемся в его режиме: иначе Wine не стартует вовсе.
+    /// If the previous launch used another mode, wait for its Wine server to exit (usually a couple of seconds).
+    /// If the server is busy with another program, launch in its mode: otherwise Wine won't start at all.
     func settleSyncMode(_ plan: LaunchPlan, runtime: Runtime, prefix: URL) -> LaunchPlan {
         let requested = SyncMode(environment: plan.environment, support: runtime.syncSupport)
         let file = syncModeFile(prefix: prefix)
@@ -316,21 +316,21 @@ public struct BottleManager: Sendable {
         }
         var adjusted = plan
         recorded.apply(to: &adjusted.environment)
-        adjusted.preamble = "Kettik: в бутылке уже работает программа в режиме «\(recorded.displayName)», "
-            + "поэтому этот запуск идёт в нём же, а не в режиме «\(requested.displayName)». "
-            + "Чтобы сменить режим, закрой остальные программы бутылки."
+        adjusted.preamble = "Kettik: a program is already running in this bottle in “\(recorded.displayName)” mode, "
+            + "so this launch uses the same mode instead of “\(requested.displayName)”. "
+            + "To change the mode, close the bottle's other programs."
         return adjusted
     }
 
-    /// Запускает игру по профилю и ждёт её завершения.
+    /// Launches a game from its profile and waits for it to finish.
     public func run(profile: GameProfile, timeout: TimeInterval? = nil,
                     onStart: ((Process) -> Void)? = nil) throws -> RunResult {
         try run(try prepare(profile: profile), timeout: timeout, onStart: onStart)
     }
 
-    /// Запускает произвольную команду в бутылке без профиля.
-    /// - Parameter overrides: переопределения DLL только на этот запуск, например `["mscoree": ""]`,
-    ///   чтобы установщик не использовал .NET.
+    /// Runs an arbitrary command in a bottle without a profile.
+    /// - Parameter overrides: DLL overrides for this launch only, e.g. `["mscoree": ""]`,
+    ///   so an installer doesn't use .NET.
     public func exec(bottle name: String, command: [String], timeout: TimeInterval? = nil,
                      overrides: [String: String] = [:]) throws -> RunResult {
         let bottle = try bottles.load(name)
@@ -347,11 +347,11 @@ public struct BottleManager: Sendable {
 }
 
 public extension BottleManager {
-    /// Один раз включает ESync в профилях, созданных до того, как он стал включаться сам.
+    /// Enables ESync once in profiles created before it was turned on automatically.
     ///
-    /// Затрагивает только профили без ESync и без MSync, у которых сборка Wine бутылки умеет ESync.
-    /// После первого вызова ставится отметка, поэтому ESync, выключенный пользователем позже, остаётся выключенным.
-    /// - Returns: названия изменённых профилей.
+    /// Only touches profiles with neither ESync nor MSync whose bottle's Wine build supports ESync.
+    /// A marker is set after the first call, so ESync that the user turns off later stays off.
+    /// - Returns: names of the changed profiles.
     @discardableResult
     func enableESyncInExistingProfiles() -> [String] {
         let marker = paths.home.appendingPathComponent("migrations/esync-default")

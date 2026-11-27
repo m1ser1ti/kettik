@@ -4,7 +4,7 @@ import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Нужно при запуске «голого» бинарника (swift run): без этого окно не выходит на передний план.
+        // Needed when running the bare binary (swift run): otherwise the window doesn't come to the front.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
     }

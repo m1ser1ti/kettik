@@ -1,41 +1,41 @@
 import CryptoKit
 import Foundation
 
-/// Разрядность установщика и библиотек, которые он ставит.
+/// Architecture of an installer and of the libraries it installs.
 public enum Architecture: String, Sendable, CaseIterable {
     case x86, x64
 }
 
-/// Библиотеки Windows от Microsoft, которые ставятся в бутылку официальным установщиком.
+/// Microsoft Windows libraries installed into a bottle with the official installer.
 ///
-/// Установщик скачивается только с сайта Microsoft и только по HTTPS. Контрольная сумма берётся
-/// из адреса, на который перенаправляет короткая ссылка Microsoft: в нём есть SHA-256 файла.
+/// The installer is downloaded only from Microsoft and only over HTTPS. The checksum is taken
+/// from the address Microsoft's short link redirects to: it contains the file's SHA-256.
 public struct WindowsComponent: Sendable, Equatable {
     public struct Installer: Sendable, Equatable {
         public let architecture: Architecture
-        /// Постоянная ссылка Microsoft на последнюю версию установщика.
+        /// Microsoft's permanent link to the latest version of the installer.
         public let url: URL
         public let fileName: String
         public let arguments: [String]
 
-        /// Те же ключи, но в режиме восстановления.
+        /// The same switches, but in repair mode.
         public var repairArguments: [String] { arguments.map { $0 == "/install" ? "/repair" : $0 } }
     }
 
     public let id: String
     public let displayName: String
     public let installers: [Installer]
-    /// Библиотеки, которые после установки должны загружаться из установленных файлов, а не из Wine.
+    /// Libraries that must load from the installed files rather than from Wine after installation.
     public let overrides: [String]
-    /// Библиотека, по которой видно, что компонент установлен.
+    /// Library that shows the component is installed.
     public let markerDLL: String
-    /// Коды выхода, означающие успех: 3010 — «нужна перезагрузка», 1638 — «уже стоит более новая версия».
+    /// Exit codes meaning success: 3010 is "restart required", 1638 is "a newer version is already installed".
     public let successCodes: Set<Int32>
-    /// Примерный объём скачивания для подсказки в интерфейсе.
+    /// Approximate download size for the UI hint.
     public let downloadSizeMB: Int
 
-    /// Код выхода процесса Wine означает успех. До macOS доходят только младшие 8 бит кода
-    /// Windows: 3010 приходит как 194, 1638 — как 102.
+    /// Whether a Wine process exit code means success. Only the low 8 bits of the Windows code reach
+    /// macOS: 3010 arrives as 194, 1638 as 102.
     public func isSuccess(exitCode: Int32) -> Bool {
         successCodes.contains { $0 & 0xFF == exitCode & 0xFF }
     }
@@ -49,7 +49,7 @@ public struct WindowsComponent: Sendable, Equatable {
             Installer(architecture: .x64, url: URL(string: "https://aka.ms/vs/17/release/vc_redist.x64.exe")!,
                       fileName: "VC_redist.x64.exe", arguments: ["/install", "/quiet", "/norestart"]),
         ],
-        // Тот же набор, что переключает winetricks. ucrtbase не трогается: родной ломает Wine.
+        // The same set winetricks switches. ucrtbase is left alone: the native one breaks Wine.
         overrides: ["concrt140", "msvcp140", "msvcp140_1", "msvcp140_2", "msvcp140_atomic_wait",
                     "msvcp140_codecvt_ids", "vcamp140", "vccorlib140", "vcomp140", "vcruntime140",
                     "vcruntime140_1"],
@@ -78,32 +78,32 @@ public enum ComponentError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unknown(let id):
-            return "Неизвестный компонент «\(id)». Есть: \(WindowsComponent.all.map(\.id).joined(separator: ", "))"
-        case .downloadFailed(let reason): return "Не удалось скачать установщик: \(reason)"
+            return "Unknown component “\(id)”. Available: \(WindowsComponent.all.map(\.id).joined(separator: ", "))"
+        case .downloadFailed(let reason): return "Could not download the installer: \(reason)"
         case .untrustedSource(let url):
-            return "Ссылка привела не на сайт Microsoft (\(url)), скачивание отменено"
+            return "The link did not lead to Microsoft (\(url)), download cancelled"
         case .noChecksum(let url):
-            return "В адресе \(url) нет контрольной суммы, проверить файл нельзя, установка отменена"
+            return "The address \(url) has no checksum, so the file can't be verified; installation cancelled"
         case .checksumMismatch(let file):
-            return "Контрольная сумма \(file) не совпала с указанной Microsoft, файл удалён"
-        case .notWindowsProgram(let file): return "\(file) — не программа Windows, файл удалён"
+            return "The checksum of \(file) does not match the one published by Microsoft; the file was deleted"
+        case .notWindowsProgram(let file): return "\(file) is not a Windows program; the file was deleted"
         case .installerFailed(let name, let code, let log):
-            return "Установщик \(name) завершился с кодом \(code). Лог: \(log)"
+            return "The \(name) installer exited with code \(code). Log: \(log)"
         case .installerTimedOut(let name, let log):
-            return "Установщик \(name) не завершился за отведённое время и остановлен. Лог: \(log)"
+            return "The \(name) installer did not finish in time and was stopped. Log: \(log)"
         case .notInstalled(let name, let log):
-            return "Установщик \(name) отработал, но библиотеки в бутылке не появились. Логи: \(log)"
+            return "The \(name) installer ran, but the libraries did not appear in the bottle. Logs: \(log)"
         }
     }
 }
 
-/// Скачивает установщики компонентов в кеш Kettik и проверяет их.
+/// Downloads component installers into Kettik's cache and verifies them.
 public struct ComponentDownloader: Sendable {
-    /// Скачивает `url` во временный файл. Возвращает файл и адрес, с которого он в итоге получен
-    /// (после всех перенаправлений).
+    /// Downloads `url` into a temporary file. Returns the file and the address it was finally fetched from
+    /// (after all redirects).
     public typealias Fetch = @Sendable (URL) throws -> (file: URL, finalURL: URL)
 
-    /// Откуда разрешено получать установщики.
+    /// Where installers may be downloaded from.
     public static let trustedHosts: Set<String> = ["download.visualstudio.microsoft.com"]
 
     public let cache: URL
@@ -118,7 +118,7 @@ public struct ComponentDownloader: Sendable {
         cache.appendingPathComponent(component.id).appendingPathComponent(installer.fileName)
     }
 
-    /// Установщик из кеша, если он там есть и его сумма совпадает с записанной при скачивании.
+    /// The installer from the cache, if it is there and its checksum matches the one recorded at download time.
     public func cached(_ installer: WindowsComponent.Installer, component: WindowsComponent) -> URL? {
         let target = cacheFile(for: installer, component: component)
         guard let recorded = try? String(contentsOf: target.appendingPathExtension("sha256"), encoding: .utf8),
@@ -128,7 +128,7 @@ public struct ComponentDownloader: Sendable {
         return target
     }
 
-    /// Готовый к запуску установщик: из кеша, если он там есть и цел, иначе скачанный и проверенный.
+    /// An installer ready to run: from the cache if present and intact, otherwise downloaded and verified.
     public func file(for installer: WindowsComponent.Installer, component: WindowsComponent) throws -> URL {
         if let cached = cached(installer, component: component) { return cached }
         let fm = FileManager.default
@@ -142,8 +142,8 @@ public struct ComponentDownloader: Sendable {
         guard try Self.sha256(of: downloaded) == expected else {
             throw ComponentError.checksumMismatch(file: installer.fileName)
         }
-        // Установщики Microsoft — 32-битные программы для обеих разрядностей, поэтому проверяется
-        // только то, что это программа Windows.
+        // Microsoft's installers are 32-bit programs for both architectures, so we only check
+        // that this is a Windows program.
         guard PEImports.read(downloaded) != nil else {
             throw ComponentError.notWindowsProgram(file: installer.fileName)
         }
@@ -154,8 +154,8 @@ public struct ComponentDownloader: Sendable {
         return target
     }
 
-    /// Контрольная сумма из адреса Microsoft вида `…/download/pr/<id>/<SHA-256>/VC_redist.x64.exe`.
-    /// Адрес должен вести на сайт Microsoft по HTTPS.
+    /// Checksum from a Microsoft address like `…/download/pr/<id>/<SHA-256>/VC_redist.x64.exe`.
+    /// The address must point to Microsoft over HTTPS.
     public static func verifiedChecksum(_ url: URL) throws -> String {
         guard url.scheme == "https", let host = url.host?.lowercased(), trustedHosts.contains(host) else {
             throw ComponentError.untrustedSource(url.absoluteString)
@@ -175,7 +175,7 @@ public struct ComponentDownloader: Sendable {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// Скачивание через URLSession. Ответ, отличный от 200, считается ошибкой.
+    /// Download through URLSession. Any response other than 200 is an error.
     public static let urlSessionFetch: Fetch = { url in
         let semaphore = DispatchSemaphore(value: 0)
         let outcome = Locked<Result<(URL, URL), Error>?>(nil)
@@ -184,10 +184,10 @@ public struct ComponentDownloader: Sendable {
             func failed(_ reason: String) { outcome.withValue { $0 = .failure(ComponentError.downloadFailed(reason)) } }
             if let error { return failed(error.localizedDescription) }
             guard let temporary, let http = response as? HTTPURLResponse, let finalURL = http.url else {
-                return failed("пустой ответ сервера")
+                return failed("empty server response")
             }
-            guard http.statusCode == 200 else { return failed("сервер ответил \(http.statusCode)") }
-            // Временный файл URLSession удаляет сразу после выхода из обработчика.
+            guard http.statusCode == 200 else { return failed("the server responded with \(http.statusCode)") }
+            // URLSession deletes the temporary file as soon as the handler returns.
             let kept = FileManager.default.temporaryDirectory
                 .appendingPathComponent("kettik-download-\(UUID().uuidString)")
             do {
@@ -202,18 +202,18 @@ public struct ComponentDownloader: Sendable {
         switch outcome.withValue({ $0 }) {
         case .success(let pair): return (file: pair.0, finalURL: pair.1)
         case .failure(let error): throw error
-        case nil: throw ComponentError.downloadFailed("загрузка не завершилась")
+        case nil: throw ComponentError.downloadFailed("the download did not finish")
         }
     }
 }
 
-/// Проверки файлов бутылки.
+/// Checks of bottle files.
 public enum WinePrefixFiles {
-    /// Суффикс резервной копии заглушки Wine, на место которой встала настоящая библиотека.
+    /// Suffix of the backup copy of a Wine stub replaced by a real library.
     public static let stubBackupSuffix = ".wine-stub"
 
-    /// Переименовывает заглушки Wine (`x.dll` → `x.dll.wine-stub`). Настоящие библиотеки не трогает.
-    /// - Returns: исходные пути отодвинутых заглушек.
+    /// Renames Wine stubs (`x.dll` → `x.dll.wine-stub`). Leaves real libraries alone.
+    /// - Returns: original paths of the stubs moved aside.
     static func moveWineStubsAside(_ names: [String], in directories: [URL]) throws -> [URL] {
         let fm = FileManager.default
         var moved: [URL] = []
@@ -230,7 +230,7 @@ public enum WinePrefixFiles {
         return moved
     }
 
-    /// Возвращает заглушки, вместо которых установщик ничего не положил.
+    /// Puts back the stubs that the installer did not replace.
     static func restoreStubs(_ files: [URL]) {
         let fm = FileManager.default
         for file in files where !fm.fileExists(atPath: file.path) {
@@ -238,20 +238,20 @@ public enum WinePrefixFiles {
         }
     }
 
-    /// Бутылка 64-битная: в ней есть каталог для 32-битных библиотек.
+    /// The bottle is 64-bit: it has a directory for 32-bit libraries.
     public static func is64Bit(_ prefix: URL) -> Bool {
         FileManager.default.fileExists(atPath: prefix.appendingPathComponent("drive_c/windows/syswow64").path)
     }
 
-    /// Каталог системных библиотек нужной разрядности.
+    /// System library directory for the given architecture.
     public static func systemDirectory(_ prefix: URL, _ architecture: Architecture) -> URL {
         let windows = prefix.appendingPathComponent("drive_c/windows")
         if architecture == .x86, is64Bit(prefix) { return windows.appendingPathComponent("syswow64") }
         return windows.appendingPathComponent("system32")
     }
 
-    /// Wine кладёт в системные каталоги заглушки своих библиотек с пометкой в заголовке.
-    /// Настоящая библиотека от установщика такой пометки не имеет.
+    /// Wine puts stubs of its libraries into system directories, marked in the header.
+    /// A real library from an installer has no such mark.
     public static func isNativeLibrary(_ file: URL) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
         defer { try? handle.close() }
@@ -263,16 +263,16 @@ public enum WinePrefixFiles {
 }
 
 public extension BottleManager {
-    /// Каталог для скачанных установщиков.
+    /// Directory for downloaded installers.
     var downloadsDirectory: URL { paths.home.appendingPathComponent("downloads") }
 
-    /// Установщики компонента, которые нужны этой бутылке: в 64-битную ставятся обе разрядности.
+    /// Component installers this bottle needs: a 64-bit bottle gets both architectures.
     func installers(of component: WindowsComponent, prefix: URL) -> [WindowsComponent.Installer] {
         let is64 = WinePrefixFiles.is64Bit(prefix)
         return component.installers.filter { $0.architecture == .x86 || is64 }
     }
 
-    /// Установлен ли компонент в бутылку (настоящие библиотеки во всех нужных разрядностях).
+    /// Whether the component is installed in the bottle (real libraries for every needed architecture).
     func isInstalled(_ component: WindowsComponent, bottle name: String) -> Bool {
         let prefix = paths.prefix(name)
         let needed = installers(of: component, prefix: prefix)
@@ -282,16 +282,16 @@ public extension BottleManager {
         }
     }
 
-    /// Скачивает установщики (или берёт из кеша), тихо запускает их в бутылке и переключает
-    /// библиотеки компонента на установленные.
-    /// - Parameter progress: короткие сообщения о ходе установки.
+    /// Downloads the installers (or takes them from the cache), runs them silently in the bottle and switches
+    /// the component's libraries to the installed ones.
+    /// - Parameter progress: short progress messages.
     func install(_ component: WindowsComponent, bottle name: String, downloader: ComponentDownloader? = nil,
                  progress: ((String) -> Void)? = nil) throws {
         let bottle = try bottles.load(name)
         let runtime = try runtime(for: bottle)
         let prefix = paths.prefix(name)
         let downloader = downloader ?? ComponentDownloader(cache: downloadsDirectory)
-        // Установщику графика не нужна: запуск идёт без переопределений DXVK.
+        // The installer doesn't need graphics: it runs without DXVK overrides.
         var plain = bottle
         plain.graphics = .wined3d
 
@@ -303,9 +303,9 @@ public extension BottleManager {
             return (result, plan.logFile)
         }
 
-        // Заглушки Wine помечены версией, которая бывает выше, чем у Microsoft (в Wine 11 у msvcp140 это
-        // 14.50 против 14.44), и тогда установщик молча оставляет заглушку. Поэтому на время установки
-        // заглушки отодвигаются, а те, вместо которых ничего не встало, возвращаются на место.
+        // Wine stubs carry a version that can be higher than Microsoft's (in Wine 11 msvcp140 is
+        // 14.50 versus 14.44), and then the installer silently keeps the stub. So during installation
+        // the stubs are moved aside, and those not replaced by anything are put back.
         let needed = installers(of: component, prefix: prefix)
         let directories = needed.map { WinePrefixFiles.systemDirectory(prefix, $0.architecture) }
         let movedStubs = try WinePrefixFiles.moveWineStubsAside(component.overrides.map { $0 + ".dll" },
@@ -314,17 +314,17 @@ public extension BottleManager {
 
         for installer in needed {
             progress?(downloader.cached(installer, component: component) != nil
-                ? "Беру \(installer.fileName) из кеша…" : "Скачиваю \(installer.fileName) с сайта Microsoft…")
+                ? "Taking \(installer.fileName) from the cache…" : "Downloading \(installer.fileName) from Microsoft…")
             let file = try downloader.file(for: installer, component: component)
             let marker = WinePrefixFiles.systemDirectory(prefix, installer.architecture)
                 .appendingPathComponent(component.markerDLL)
-            // Если пакет уже числится установленным (например, после прерванной попытки), `/install`
-            // ничего не делает. Тогда запускается восстановление: оно раскладывает файлы заново.
+            // If the package is already registered as installed (e.g. after an interrupted attempt), `/install`
+            // does nothing. Then repair runs: it lays the files out again.
             for (mode, arguments) in [("install", installer.arguments), ("repair", installer.repairArguments)] {
                 if mode == "repair" && WinePrefixFiles.isNativeLibrary(marker) { break }
                 progress?(mode == "install"
-                    ? "Устанавливаю \(installer.fileName) в бутылку «\(name)»…"
-                    : "Восстанавливаю файлы \(installer.fileName) в бутылке «\(name)»…")
+                    ? "Installing \(installer.fileName) into bottle “\(name)”…"
+                    : "Repairing \(installer.fileName) files in bottle “\(name)”…")
                 let (result, log) = try run([LaunchPlanner.windowsPath(file)] + arguments,
                                             logPrefix: component.id, timeout: 600)
                 guard !result.timedOut else {
@@ -337,7 +337,7 @@ public extension BottleManager {
             }
         }
 
-        progress?("Переключаю библиотеки на установленные…")
+        progress?("Switching libraries to the installed ones…")
         let regFile = paths.bottleDirectory(name).appendingPathComponent("\(component.id)-overrides.reg")
         try Self.overridesRegistry(component.overrides).write(to: regFile, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: regFile) }
@@ -353,7 +353,7 @@ public extension BottleManager {
         }
     }
 
-    /// Файл реестра: библиотеки сначала берутся установленные (native), а при их отсутствии — из Wine.
+    /// Registry file: installed (native) libraries load first, falling back to Wine's when absent.
     static func overridesRegistry(_ dlls: [String]) -> String {
         var lines = ["REGEDIT4", "", "[HKEY_CURRENT_USER\\Software\\Wine\\DllOverrides]"]
         lines += dlls.map { "\"\($0)\"=\"native,builtin\"" }

@@ -6,11 +6,11 @@ import Testing
 
 @MainActor
 @Suite final class AppModelTests {
-    // Каталог Sandbox удаляется при освобождении объекта. Для каждого теста создаётся свой экземпляр
-    // этого класса, и он держит каталог до конца теста, даже если тест сам к нему не обращается.
+    // The Sandbox directory is removed when the object is released. Each test gets its own instance
+    // of this class, which keeps the directory until the end of the test, even if the test doesn't use it.
     private var sandboxes: [Sandbox] = []
 
-    /// Модель с поддельным Wine: сборки gptk и crossover, DXVK, готовая бутылка «main».
+    /// Model with a fake Wine: gptk and crossover builds, DXVK, and a ready “main” bottle.
     func makeModel() async throws -> (AppModel, Sandbox) {
         let box = try Sandbox()
         sandboxes.append(box)
@@ -29,7 +29,7 @@ import Testing
         let model = AppModel(manager: box.manager)
         expectEqual(model.runtimes.map(\.id), ["crossover"])
         expectFalse(model.dxvkAvailable)
-        expectEqual(model.graphicsOptions(for: model.runtimes[0]), [.wined3d], "без DXVK его нельзя предлагать")
+        expectEqual(model.graphicsOptions(for: model.runtimes[0]), [.wined3d], "without DXVK it must not be offered")
         expectEqual(model.bottles, [])
         expectEqual(model.profiles, [])
         expectNil(model.selection)
@@ -47,7 +47,7 @@ import Testing
             return (file, URL(string: "https://download.visualstudio.microsoft.com/download/pr/1/\(sum)/\(url.lastPathComponent)")!)
         }
         expectFalse(model.hasComponent(.vcrun2022, bottle: "main"))
-        expectTrue(AppModel.installPrompt(.vcrun2022, bottle: "main").contains("с сайта Microsoft"))
+        expectTrue(AppModel.installPrompt(.vcrun2022, bottle: "main").contains("from Microsoft"))
 
         let installed = await model.install(.vcrun2022, bottle: "main")
         expectTrue(installed, model.errorMessage ?? "")
@@ -59,11 +59,11 @@ import Testing
     @Test func testInstallFailureIsShown() async throws {
         let (model, box) = try await makeModel()
         model.componentDownloader = ComponentDownloader(cache: box.root.appendingPathComponent("cache")) { _ in
-            throw ComponentError.downloadFailed("нет сети")
+            throw ComponentError.downloadFailed("no network")
         }
         let installed = await model.install(.vcrun2022, bottle: "main")
         expectFalse(installed)
-        expectEqual(model.errorMessage, "Не удалось скачать установщик: нет сети")
+        expectEqual(model.errorMessage, "Could not download the installer: no network")
         expectFalse(model.hasComponent(.vcrun2022, bottle: "main"))
         expectNil(model.busy)
     }
@@ -74,9 +74,9 @@ import Testing
         expectNil(model.busy)
         let duplicate = await model.createBottle(name: "main", runtimeID: "gptk")
         expectFalse(duplicate)
-        expectEqual(model.errorMessage, "Бутылка «main» уже существует")
+        expectEqual(model.errorMessage, "Bottle “main” already exists")
         model.errorMessage = nil
-        let badName = await model.createBottle(name: "моя бутылка", runtimeID: "gptk")
+        let badName = await model.createBottle(name: "my bottle", runtimeID: "gptk")
         expectFalse(badName)
         expectNotNil(model.errorMessage)
         expectEqual(model.bottles.map(\.name), ["main"])
@@ -94,10 +94,10 @@ import Testing
         expectEqual(game.name, "Game")
         expectEqual(model.selection, game.id)
         expectNil(model.errorMessage)
-        expectEqual(model.statusText(for: game.id), "Готово к запуску")
+        expectEqual(model.statusText(for: game.id), "Ready to play")
 
         expectNil(model.addGame(name: "game", executable: "C:\\other.exe", bottle: "main"))
-        expectEqual(model.errorMessage, "Игра с названием «game» уже есть")
+        expectEqual(model.errorMessage, "A game named “game” already exists")
         expectEqual(model.profiles.count, 1)
     }
 
@@ -117,7 +117,7 @@ import Testing
         expectEqual(model.syncSupport(forBottle: "missing"), SyncSupport.none)
         expectEqual(model.addGame(name: "A", executable: "a.exe", bottle: "fast")?.esync, true)
         expectEqual(model.addGame(name: "B", executable: "b.exe", bottle: "plain")?.esync, false)
-        expectEqual(model.profiles.map(\.msync), [false, false], "MSync сам не включается")
+        expectEqual(model.profiles.map(\.msync), [false, false], "MSync does not turn on by itself")
     }
 
     @Test func testOpeningAppEnablesESyncInOldProfiles() async throws {
@@ -128,13 +128,13 @@ import Testing
         try box.manager.profiles.save(GameProfile(name: "Old", bottle: "main", executable: "old.exe"))
 
         let model = AppModel(manager: box.manager)
-        expectEqual(model.profiles.map(\.esync), [true], "старый профиль получает ESync при открытии приложения")
+        expectEqual(model.profiles.map(\.esync), [true], "an old profile gets ESync when the app opens")
 
         var game = try unwrap(model.profiles.first)
         game.esync = false
         model.update(game)
         expectEqual(AppModel(manager: box.manager).profiles.map(\.esync), [false],
-                    "выключенный вручную ESync при следующем открытии не возвращается")
+                    "ESync turned off by hand does not come back on the next launch")
     }
 
     @Test func testUpdatePersistsAndIgnoresEmptyName() async throws {
@@ -143,7 +143,7 @@ import Testing
         game.metalHUD = true
         game.arguments = ["-windowed"]
         model.update(game)
-        expectEqual(try ProfileStore(paths: box.paths).find("Game"), game, "изменения должны попасть на диск")
+        expectEqual(try ProfileStore(paths: box.paths).find("Game"), game, "changes must reach the disk")
 
         var unnamed = game
         unnamed.name = " "
@@ -158,14 +158,14 @@ import Testing
 
         model.launch(game.id)
         expectTrue(model.running.contains(game.id))
-        expectEqual(model.statusText(for: game.id), "Запущено")
+        expectEqual(model.statusText(for: game.id), "Running")
         await model.waitForRun(game.id)
 
         expectFalse(model.running.contains(game.id))
         let summary = try unwrap(model.lastRun[game.id])
         expectEqual(summary.exitCode, 0)
         expectFalse(summary.stoppedByUser)
-        expectEqual(model.statusText(for: game.id), "Завершено без ошибок")
+        expectEqual(model.statusText(for: game.id), "Finished without errors")
         expectEqual(model.logTail(for: game.id), "to-stderr\n")
         expectEqual(model.logFile(for: game.id), summary.logFile)
     }
@@ -176,7 +176,7 @@ import Testing
         model.launch(game.id)
         await model.waitForRun(game.id)
         expectEqual(model.lastRun[game.id]?.exitCode, 7)
-        expectEqual(model.statusText(for: game.id), "Завершено с кодом 7")
+        expectEqual(model.statusText(for: game.id), "Finished with code 7")
         expectEqual(model.logTail(for: game.id), "boom\n")
     }
 
@@ -193,8 +193,8 @@ import Testing
 
         expectLess(Date().timeIntervalSince(started), 10)
         expectEqual(model.lastRun[game.id]?.stoppedByUser, true)
-        expectEqual(model.statusText(for: game.id), "Остановлено")
-        // Остановка завершает и остальные процессы бутылки через wineserver -k.
+        expectEqual(model.statusText(for: game.id), "Stopped")
+        // Stopping also ends the bottle's other processes through wineserver -k.
         let calls = box.paths.bottleDirectory("main").appendingPathComponent("wineserver.calls")
         for _ in 0..<50 where !box.read(calls).contains("-k") {
             try await Task.sleep(for: .milliseconds(100))
@@ -210,7 +210,7 @@ import Testing
         model.launch(game.id)
 
         model.deleteGame(game.id)
-        expectEqual(model.errorMessage, "Сначала останови игру")
+        expectEqual(model.errorMessage, "Stop the game first")
         expectEqual(model.profiles.count, 1)
         model.errorMessage = nil
         let deleted = await model.deleteBottle("main")
@@ -228,10 +228,10 @@ import Testing
         let game = try unwrap(model.addGame(name: "Game", executable: "C:\\g.exe", bottle: "main"))
         try FileManager.default.removeItem(at: box.paths.bottleDirectory("main"))
         model.reload()
-        expectEqual(model.statusText(for: game.id), "Бутылка «main» не найдена")
+        expectEqual(model.statusText(for: game.id), "Bottle “main” not found")
         model.launch(game.id)
         expectFalse(model.running.contains(game.id))
-        expectEqual(model.errorMessage, "Бутылка «main» не найдена")
+        expectEqual(model.errorMessage, "Bottle “main” not found")
     }
 
     @Test func testDeleteBottleRemovesItsGames() async throws {

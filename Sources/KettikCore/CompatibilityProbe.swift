@@ -1,9 +1,9 @@
 import Foundation
 
-/// Результат проверки бутылки зондом `api_probe.exe` (исходник: `tests/api_probe.c`).
+/// Result of checking a bottle with the `api_probe.exe` probe (source: `tests/api_probe.c`).
 ///
-/// Зонд — маленькая Windows-программа. Она проверяет то, на чём ломаются установщики лаунчеров:
-/// .NET, функцию `TreeSetNamedSecurityInfoW` и полный цикл Windows-службы.
+/// The probe is a small Windows program. It checks what launcher installers break on:
+/// .NET, the `TreeSetNamedSecurityInfoW` function and the full Windows service lifecycle.
 public struct ProbeReport: Equatable, Sendable {
     public enum Status: String, Sendable { case pass = "PASS", fail = "FAIL", info = "INFO" }
 
@@ -13,41 +13,41 @@ public struct ProbeReport: Equatable, Sendable {
     }
 
     public let lines: [Line]
-    /// Зонд дошёл до конца и напечатал итог.
+    /// The probe ran to the end and printed a summary.
     public let completed: Bool
-    /// Версия Wine, которую сообщил зонд, например «11.17».
+    /// Wine version reported by the probe, e.g. "11.17".
     public let wineVersion: String?
 
     public var failures: [Line] { lines.filter { $0.status == .fail } }
     public var passed: Bool { completed && failures.isEmpty }
 
-    /// Что эти результаты значат для пользователя.
+    /// What these results mean for the user.
     public var advice: [String] {
         guard completed else {
-            return ["Зонд не дал результата: Windows-программы в этой бутылке не запускаются. Посмотри лог запуска."]
+            return ["The probe produced no result: Windows programs do not start in this bottle. Check the launch log."]
         }
         var result: [String] = []
         for line in failures {
             if line.text.hasPrefix(".NET") {
-                result.append("В бутылке нет .NET: установщики на .NET (например, EA app) упадут. "
-                              + "Исправляется командой «kettik bottle dotnet <имя>».")
+                result.append("The bottle has no .NET: .NET-based installers (such as the EA app) will crash. "
+                              + "Fix it with “kettik bottle dotnet <name>”.")
             } else if line.text.hasPrefix("TreeSetNamedSecurityInfoW") {
-                result.append("В этой версии Wine нет функции TreeSetNamedSecurityInfoW (она появилась в Wine 10). "
-                              + "Установщик Epic Online Services упадёт, и Epic Games Launcher не запустится.")
-            } else if line.text.hasPrefix("Служба") {
-                result.append("Windows-службы в этой бутылке не работают: лаунчеры с фоновыми службами не установятся.")
+                result.append("This Wine version lacks TreeSetNamedSecurityInfoW (added in Wine 10). "
+                              + "The Epic Online Services installer will crash and Epic Games Launcher will not start.")
+            } else if line.text.hasPrefix("Service") {
+                result.append("Windows services do not work in this bottle: launchers with background services will not install.")
             }
         }
         if let major = wineVersion.flatMap({ Int($0.prefix { $0.isNumber }) }), major >= 11 {
-            result.append("В Wine 11 зависают шаги установщиков, написанные на .NET (проверено на 11.17 и 11.21): "
-                          + "установка Epic Games Launcher и EA app не завершается.")
+            result.append("In Wine 11, installer steps written in .NET hang (checked on 11.17 and 11.21): "
+                          + "installing Epic Games Launcher and the EA app never finishes.")
         }
         return Array(NSOrderedSet(array: result)) as? [String] ?? result
     }
 }
 
 public enum CompatibilityProbe {
-    /// Разбирает вывод зонда: строки `PASS|FAIL|INFO  текст` и итоговую `RESULT …`.
+    /// Parses the probe output: `PASS|FAIL|INFO  text` lines and the final `RESULT …` line.
     public static func parse(_ output: String) -> ProbeReport {
         var lines: [ProbeReport.Line] = []
         var completed = false
@@ -66,8 +66,8 @@ public enum CompatibilityProbe {
         return ProbeReport(lines: lines, completed: completed, wineVersion: wine)
     }
 
-    /// Ищет тестовую Windows-программу Kettik: переменная окружения, ресурсы приложения, каталог `build` проекта.
-    /// По умолчанию это зонд `api_probe.exe` и переменная `KETTIK_PROBE`.
+    /// Finds a Kettik Windows test program: environment variable, app resources, the project's `build` directory.
+    /// By default this is the `api_probe.exe` probe and the `KETTIK_PROBE` variable.
     public static func locate(
         name: String = "api_probe.exe", environmentKey: String = "KETTIK_PROBE",
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -87,7 +87,7 @@ public enum CompatibilityProbe {
 }
 
 public extension BottleManager {
-    /// Запускает зонд в бутылке и разбирает его вывод.
+    /// Runs the probe in a bottle and parses its output.
     func probe(bottle name: String, executable: URL, timeout: TimeInterval = 120) throws -> ProbeReport {
         let result = try exec(bottle: name, command: [executable.path], timeout: timeout)
         return CompatibilityProbe.parse(result.stdout)

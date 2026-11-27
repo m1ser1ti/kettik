@@ -1,19 +1,19 @@
 import Foundation
 
-/// Способ, которым DirectX превращается в графику macOS.
+/// How DirectX is turned into macOS graphics.
 public enum GraphicsBackend: String, Codable, CaseIterable, Sendable {
-    /// Apple D3DMetal из Game Porting Toolkit: DX11 и DX12 → Metal.
+    /// Apple D3DMetal from Game Porting Toolkit: DX11 and DX12 → Metal.
     case d3dmetal
     /// DXVK: DX10/11 → Vulkan → MoltenVK → Metal.
     case dxvk
-    /// Встроенный в Wine wined3d. На macOS Direct3D 11 через него не работает.
+    /// Wine's built-in wined3d. Direct3D 11 does not work through it on macOS.
     case wined3d
 
     public var displayName: String {
         switch self {
         case .d3dmetal: return "D3DMetal (DX11/DX12)"
         case .dxvk: return "DXVK (DX10/DX11)"
-        case .wined3d: return "wined3d (только старые игры)"
+        case .wined3d: return "wined3d (older games only)"
         }
     }
 }
@@ -30,7 +30,7 @@ public enum RuntimeKind: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// Одна сборка Wine на диске. `root` — каталог, в котором лежат `bin/` и `lib/`.
+/// One Wine build on disk. `root` is the directory containing `bin/` and `lib/`.
 public struct Runtime: Equatable, Identifiable, Sendable {
     public let kind: RuntimeKind
     public let root: URL
@@ -47,7 +47,7 @@ public struct Runtime: Equatable, Identifiable, Sendable {
         let wine = bin.appendingPathComponent("wine")
         let wine64 = bin.appendingPathComponent("wine64")
         let fm = FileManager.default
-        // В сборке GPTK есть только wine64.
+        // The GPTK build only ships wine64.
         if kind == .gptk, fm.isExecutableFile(atPath: wine64.path) { return wine64 }
         return fm.isExecutableFile(atPath: wine.path) ? wine : wine64
     }
@@ -61,7 +61,7 @@ public struct Runtime: Equatable, Identifiable, Sendable {
             atPath: root.appendingPathComponent("lib/external/D3DMetal.framework").path)
     }
 
-    /// Бэкенды, проверенные тестом `tests/gfx_test.c` для этой сборки. Первый — по умолчанию.
+    /// Backends verified by `tests/gfx_test.c` for this build. The first one is the default.
     public var supportedGraphics: [GraphicsBackend] {
         switch kind {
         case .gptk: return hasD3DMetal ? [.d3dmetal] : [.wined3d]
@@ -72,8 +72,8 @@ public struct Runtime: Equatable, Identifiable, Sendable {
     public var defaultGraphics: GraphicsBackend { supportedGraphics[0] }
 }
 
-/// Какие ускорители синхронизации потоков встроены в сборку. Определяется по самим файлам Wine:
-/// сборка с поддержкой читает переменную `WINEESYNC` или `WINEMSYNC`, и это имя есть в её коде.
+/// Which thread synchronization accelerators are built into a build. Detected from the Wine files themselves:
+/// a build with support reads the `WINEESYNC` or `WINEMSYNC` variable, and that name appears in its code.
 public struct SyncSupport: Equatable, Sendable {
     public let esync: Bool
     public let msync: Bool
@@ -109,14 +109,14 @@ private final class SyncSupportCache: @unchecked Sendable {
 }
 
 public extension Runtime {
-    /// Поддержка ESync и MSync этой сборкой. Результат запоминается на время работы программы.
+    /// ESync and MSync support of this build. The result is cached for the lifetime of the program.
     var syncSupport: SyncSupport { SyncSupportCache.shared.support(for: root) }
 }
 
-/// Версии составных частей сборки. Название сборки и строка `wine --version` о них не говорят:
-/// Wine в Game Porting Toolkit 3 называет себя «Game Porting Toolkit 1.1».
+/// Versions of a build's components. The build name and `wine --version` don't tell them:
+/// Wine in Game Porting Toolkit 3 calls itself "Game Porting Toolkit 1.1".
 public extension Runtime {
-    /// Версия D3DMetal из описания фреймворка, например «3.0».
+    /// D3DMetal version from the framework's Info.plist, e.g. "3.0".
     var d3dMetalVersion: String? {
         let framework = root.appendingPathComponent("lib/external/D3DMetal.framework")
         for relative in ["Versions/A/Resources/Info.plist", "Resources/Info.plist"] {
@@ -129,7 +129,7 @@ public extension Runtime {
         return nil
     }
 
-    /// Самая новая версия Wine Mono внутри сборки, например «9.0.0».
+    /// Newest Wine Mono version inside the build, e.g. "9.0.0".
     var monoVersion: String? {
         let names = (try? FileManager.default.contentsOfDirectory(
             atPath: root.appendingPathComponent("share/wine/mono").path)) ?? []
@@ -138,7 +138,7 @@ public extension Runtime {
             .max { $0.compare($1, options: .numeric) == .orderedAscending }
     }
 
-    /// Версия Wine, например «8.0.1». Запускает `wine --version`, поэтому занимает до секунды.
+    /// Wine version, e.g. "8.0.1". Runs `wine --version`, so it takes up to a second.
     func wineVersion(timeout: TimeInterval = 10) -> String? {
         let process = Process()
         let pipe = Pipe()
@@ -163,8 +163,8 @@ public extension Runtime {
         return version.isEmpty ? nil : String(version)
     }
 
-    /// «Wine 7.7, D3DMetal 3.0, Mono 7.4.1». Части, которых нет в сборке, пропускаются.
-    /// - Parameter wine: версия Wine, если её уже узнали через `wineVersion()`.
+    /// "Wine 7.7, D3DMetal 3.0, Mono 7.4.1". Components missing from the build are skipped.
+    /// - Parameter wine: Wine version, if already known from `wineVersion()`.
     func versionSummary(wine: String? = nil) -> String {
         var parts: [String] = []
         if let wine { parts.append("Wine \(wine)") }
@@ -174,8 +174,8 @@ public extension Runtime {
     }
 }
 
-/// Ищет сборки Wine и DXVK в каталогах инструментов. Каталоги просматриваются по порядку:
-/// сначала собственный каталог приложения, затем данные Heroic. Раскладка внутри одинаковая.
+/// Finds Wine and DXVK builds in tools directories. Directories are searched in order:
+/// the app's own directory first, then Heroic's data. The layout inside is the same.
 public struct RuntimeLocator: Sendable {
     public let toolsDirectories: [URL]
 
@@ -187,7 +187,7 @@ public struct RuntimeLocator: Sendable {
         self.init(toolsDirectories: [toolsDirectory])
     }
 
-    /// Собственный каталог сборок: не зависит от того, установлен ли Heroic.
+    /// The app's own builds directory: does not depend on whether Heroic is installed.
     public static var ownToolsDirectory: URL {
         AppPaths.defaultHome.appendingPathComponent("runtimes")
     }
@@ -199,8 +199,8 @@ public struct RuntimeLocator: Sendable {
 
     public static var defaultDirectories: [URL] { [ownToolsDirectory, heroicToolsDirectory] }
 
-    // Сборка Wine-Staging-macOS-latest-DXMT намеренно не включена: её winemac.so не экспортирует
-    // функции, нужные DXMT, и Direct3D-программы в ней падают при создании окна.
+    // The Wine-Staging-macOS-latest-DXMT build is deliberately excluded: its winemac.so doesn't export
+    // the functions DXMT needs, and Direct3D programs crash in it when creating a window.
     public static let knownRoots: [(RuntimeKind, String)] = [
         (.gptk, "game-porting-toolkit/Game-Porting-Toolkit-latest/Contents/Resources/wine"),
         (.crossover, "wine/Wine-Crossover-latest/Contents/Resources/wine"),
@@ -215,7 +215,7 @@ public struct RuntimeLocator: Sendable {
         return runtime
     }
 
-    /// Найденные сборки, по одной каждого вида: берётся первая по порядку каталогов.
+    /// Found builds, one of each kind: the first one in directory order wins.
     public func discover() -> [Runtime] {
         Self.knownRoots.compactMap { kind, relative in
             toolsDirectories.lazy.compactMap { Self.runtime(kind, relative: relative, in: $0) }.first
@@ -235,23 +235,23 @@ public struct RuntimeLocator: Sendable {
             .first { fm.fileExists(atPath: $0.appendingPathComponent("x64/d3d11.dll").path) }
     }
 
-    /// Каталог DXVK с подкаталогами `x64/` и `x32/`.
+    /// DXVK directory with `x64/` and `x32/` subdirectories.
     public func dxvkDirectory() -> URL? {
         toolsDirectories.lazy.compactMap { Self.dxvkDirectory(in: $0) }.first
     }
 }
 
-/// Копирует сборки Wine и DXVK в собственный каталог приложения, чтобы запуск игр
-/// не зависел от данных Heroic.
+/// Copies Wine and DXVK builds into the app's own directory so that launching games
+/// does not depend on Heroic's data.
 public enum RuntimeImporter {
     public struct Item: Equatable, Sendable {
         public let name: String
-        /// `false`, если в каталоге назначения это уже было и копирование пропущено.
+        /// `false` if it was already in the destination and copying was skipped.
         public let copied: Bool
     }
 
-    /// Каталог сборки целиком: первые два компонента относительного пути,
-    /// например `wine/Wine-Crossover-latest`.
+    /// The whole build directory: the first two components of the relative path,
+    /// e.g. `wine/Wine-Crossover-latest`.
     static func bundlePath(_ relative: String) -> String {
         relative.split(separator: "/").prefix(2).joined(separator: "/")
     }
@@ -276,8 +276,8 @@ public enum RuntimeImporter {
                 continue
             }
             try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-            // Копируем во временное имя и переименовываем, чтобы прерванное копирование
-            // не оставило наполовину готовую сборку, которую локатор примет за рабочую.
+            // Copy under a temporary name and rename, so that an interrupted copy
+            // doesn't leave a half-finished build that the locator would accept as working.
             let partial = target.deletingLastPathComponent()
                 .appendingPathComponent(".partial-\(target.lastPathComponent)")
             try? fm.removeItem(at: partial)

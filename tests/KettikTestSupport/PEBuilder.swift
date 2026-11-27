@@ -1,6 +1,6 @@
 import Foundation
 
-/// Собирает минимальную Windows-программу (PE) с заданной таблицей импорта.
+/// Builds a minimal Windows program (PE) with the given import table.
 public enum PEBuilder {
     public static func make(is64Bit: Bool = true, imports: [String] = [], delayImports: [String] = [],
                      oldStyleDelay: Bool = false) -> Data {
@@ -26,7 +26,7 @@ public enum PEBuilder {
         let directories = optional + (is64Bit ? 112 : 96)
         put32(directories - 4, 16)
 
-        // Раздел: таблица импорта с 0x1000, отложенный импорт с 0x1200, имена с 0x1400.
+        // Section: import table at 0x1000, delay imports at 0x1200, names at 0x1400.
         put32(sectionTableOffset + 8, sectionSize)
         put32(sectionTableOffset + 12, sectionRVA)
         put32(sectionTableOffset + 16, sectionSize)

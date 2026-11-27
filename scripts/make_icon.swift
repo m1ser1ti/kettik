@@ -1,11 +1,11 @@
-// Рисует значок Kettik и собирает из него Resources/AppIcon.icns.
+// Draws the earlier Kettik "K" icon and builds Resources/AppIcon.icns from it.
 //
-//     swift scripts/make_icon.swift                  значок в расцветке по умолчанию
-//     swift scripts/make_icon.swift violet           другая расцветка: sky, violet, dark
-//     swift scripts/make_icon.swift --sheet файл.png все расцветки рядом, для выбора
+//     swift scripts/make_icon.swift                  icon in the default palette
+//     swift scripts/make_icon.swift violet           another palette: sky, violet, dark
+//     swift scripts/make_icon.swift --sheet file.png all palettes side by side, to choose from
 //
-// Значок — буква «K» из трёх скруглённых штрихов на скруглённом квадрате. Всё рисуется
-// в векторе отдельно для каждого размера, поэтому мелкие значки не размыты.
+// The icon is the letter "K" made of three rounded strokes on a rounded square. Everything is drawn
+// as vectors separately for each size, so small icons aren't blurry.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -18,11 +18,11 @@ struct Palette {
 }
 
 let palettes: [String: Palette] = [
-    // Небесно-голубой с золотом.
+    // Sky blue with gold.
     "sky": Palette(top: [0.16, 0.76, 0.88], bottom: [0.00, 0.50, 0.72], glyph: [1.00, 0.82, 0.20]),
-    // Сине-фиолетовый с белым.
+    // Blue-violet with white.
     "violet": Palette(top: [0.38, 0.48, 1.00], bottom: [0.45, 0.20, 0.86], glyph: [1.00, 1.00, 1.00]),
-    // Графит с мятным.
+    // Graphite with mint.
     "dark": Palette(top: [0.19, 0.20, 0.25], bottom: [0.07, 0.07, 0.10], glyph: [0.32, 0.92, 0.72]),
 ]
 let defaultPalette = "sky"
@@ -34,7 +34,7 @@ func color(_ rgb: [CGFloat], _ alpha: CGFloat = 1) -> CGColor {
     CGColor(colorSpace: space, components: [rgb[0], rgb[1], rgb[2], alpha])!
 }
 
-/// Скруглённый квадрат macOS: суперэллипс, а не дуги окружности, поэтому углы без «переломов».
+/// The macOS rounded square: a superellipse rather than circular arcs, so the corners have no "kinks".
 func squircle(center: CGFloat, half: CGFloat) -> CGPath {
     let path = CGMutablePath()
     let exponent: CGFloat = 5
@@ -50,12 +50,12 @@ func squircle(center: CGFloat, half: CGFloat) -> CGPath {
     return path
 }
 
-/// Рисует значок в квадрате 1024×1024 единиц; `scale` — сколько точек приходится на единицу
-/// (тени задаются в точках и сами за масштабом не следуют).
+/// Draws the icon in a 1024×1024-unit square; `scale` is how many points there are per unit
+/// (shadows are specified in points and don't follow the scale by themselves).
 func drawIcon(_ context: CGContext, palette: Palette, scale: CGFloat) {
     let plate = squircle(center: 512, half: 412)
 
-    // Подложка с мягкой тенью, как у штатных значков macOS.
+    // Base plate with a soft shadow, like standard macOS icons.
     context.saveGState()
     context.setShadow(offset: CGSize(width: 0, height: -10 * scale), blur: 22 * scale,
                       color: CGColor(colorSpace: space, components: [0, 0, 0, 0.30]))
@@ -64,7 +64,7 @@ func drawIcon(_ context: CGContext, palette: Palette, scale: CGFloat) {
     context.fillPath()
     context.restoreGState()
 
-    // Заливка сверху вниз и лёгкий блик у верхнего края.
+    // Top-to-bottom fill and a light highlight near the top edge.
     context.saveGState()
     context.addPath(plate)
     context.clip()
@@ -76,7 +76,7 @@ func drawIcon(_ context: CGContext, palette: Palette, scale: CGFloat) {
     context.drawLinearGradient(shine, start: CGPoint(x: 512, y: 100), end: CGPoint(x: 512, y: 480), options: [])
     context.restoreGState()
 
-    // Буква «K»: стойка и две ветви.
+    // The letter "K": a stem and two arms.
     context.saveGState()
     context.setShadow(offset: CGSize(width: 0, height: -8 * scale), blur: 16 * scale,
                       color: CGColor(colorSpace: space, components: [0, 0, 0, 0.22]))
@@ -98,7 +98,7 @@ func drawIcon(_ context: CGContext, palette: Palette, scale: CGFloat) {
 func makeContext(width: Int, height: Int) -> CGContext {
     let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                             space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    // Начало координат в левом верхнем углу: так привычнее задавать точки.
+    // Origin in the top-left corner: it's more natural for specifying points.
     context.translateBy(x: 0, y: CGFloat(height))
     context.scaleBy(x: 1, y: -1)
     context.setShouldAntialias(true)
@@ -132,7 +132,7 @@ let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingL
 
 do {
     if arguments.first == "--sheet" {
-        guard arguments.count == 2 else { fail("Нужно имя файла: --sheet файл.png") }
+        guard arguments.count == 2 else { fail("A file name is required: --sheet file.png") }
         let tile = 512
         let context = makeContext(width: tile * order.count, height: tile)
         let scale = CGFloat(tile) / 1024
@@ -144,13 +144,13 @@ do {
             context.restoreGState()
         }
         try writePNG(context, to: URL(fileURLWithPath: arguments[1]))
-        print("Расцветки слева направо: \(order.joined(separator: ", "))")
+        print("Palettes from left to right: \(order.joined(separator: ", "))")
         exit(0)
     }
 
     let name = arguments.first ?? defaultPalette
     guard let palette = palettes[name] else {
-        fail("Нет расцветки «\(name)». Есть: \(order.joined(separator: ", "))")
+        fail("No palette “\(name)”. Available: \(order.joined(separator: ", "))")
     }
     let resources = root.appendingPathComponent("Resources")
     let iconset = FileManager.default.temporaryDirectory
@@ -164,7 +164,7 @@ do {
         try render(palette: palette, pixels: points * 2,
                    to: iconset.appendingPathComponent("icon_\(points)x\(points)@2x.png"))
     }
-    // Крупная картинка рядом со значком: для README и сайта.
+    // A large picture next to the icon: for the README and website.
     try render(palette: palette, pixels: 1024, to: resources.appendingPathComponent("AppIcon.png"))
 
     let iconutil = Process()
@@ -173,8 +173,8 @@ do {
     iconutil.arguments = ["-c", "icns", iconset.path, "-o", output.path]
     try iconutil.run()
     iconutil.waitUntilExit()
-    guard iconutil.terminationStatus == 0 else { fail("iconutil завершился с кодом \(iconutil.terminationStatus)") }
-    print("Готово: \(output.path) (расцветка \(name))")
+    guard iconutil.terminationStatus == 0 else { fail("iconutil exited with code \(iconutil.terminationStatus)") }
+    print("Done: \(output.path) (palette \(name))")
 } catch {
-    fail("Не удалось собрать значок: \(error.localizedDescription)")
+    fail("Could not build the icon: \(error.localizedDescription)")
 }

@@ -1,8 +1,8 @@
 import Foundation
 
 public enum LogReader {
-    /// Возвращает конец файла: не больше `maxBytes` байт, обрезанных по началу строки.
-    /// Логи Wine бывают в сотни мегабайт, целиком их читать нельзя.
+    /// Returns the end of a file: at most `maxBytes` bytes, trimmed to the start of a line.
+    /// Wine logs can be hundreds of megabytes, so they can't be read whole.
     public static func tail(_ url: URL, maxBytes: Int = 64 * 1024) -> String {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
         defer { try? handle.close() }
@@ -17,16 +17,16 @@ public enum LogReader {
         return text
     }
 
-    /// Самый свежий лог бутылки с заданным префиксом имени (`run`, `exec`, `init`).
+    /// The newest log of a bottle with the given name prefix (`run`, `exec`, `init`).
     public static func latestLog(in directory: URL, prefix: String = "run") -> URL? {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        // Имена содержат дату в виде ггггммдд-ччммсс, поэтому сортировка по имени = по времени.
+        // Names contain the date as yyyyMMdd-HHmmss, so sorting by name is sorting by time.
         return names.filter { $0.hasPrefix(prefix + "-") && $0.hasSuffix(".log") }.sorted().last
             .map { directory.appendingPathComponent($0) }
     }
 }
 
-/// Сведения о машине для отчёта.
+/// Machine details for the report.
 public struct SystemInfo: Equatable, Sendable {
     public var osVersion: String
     public var chip: String
@@ -51,9 +51,9 @@ public struct SystemInfo: Equatable, Sendable {
     }
 }
 
-/// Текстовый отчёт о запуске игры: его можно приложить к вопросу о том, почему игра не работает.
+/// Text report about a game launch: attach it when asking why a game doesn't work.
 public enum DiagnosticReport {
-    /// Заменяет домашний каталог на `~`, чтобы в отчёт не попадало имя пользователя.
+    /// Replaces the home directory with `~` so the user name doesn't end up in the report.
     static func redact(_ text: String, home: String) -> String {
         home.isEmpty ? text : text.replacingOccurrences(of: home, with: "~")
     }
@@ -64,32 +64,32 @@ public enum DiagnosticReport {
     ) -> String {
         let log = logFile.map { LogReader.tail($0, maxBytes: logBytes) } ?? ""
         var lines = [
-            "Отчёт Kettik",
-            "Система: macOS \(system.osVersion), \(system.chip), \(system.memoryGB) ГБ",
-            "Игра: \(profile.name)",
-            "Файл: \(profile.executable)",
-            "Аргументы: \(profile.arguments.isEmpty ? "нет" : profile.arguments.joined(separator: " "))",
-            "Бутылка: \(profile.bottle)" + (bottle.map { " (\($0.runtimeID), \($0.graphics.rawValue))" } ?? " — не найдена"),
-            "Сборка Wine: \(runtime.map { "\($0.kind.displayName), \($0.root.path)" } ?? "не найдена")",
-            "Версии: \(runtime.map { $0.versionSummary(wine: $0.wineVersion()) }.flatMap { $0.isEmpty ? nil : $0 } ?? "неизвестны")",
-            "Настройки: HUD \(profile.metalHUD ? "вкл" : "выкл"), ESync \(profile.esync ? "вкл" : "выкл"), "
-                + "MSync \(profile.msync ? "вкл" : "выкл"), лимит FPS \(profile.frameRateLimit.map(String.init) ?? "нет"), "
-                + "фоновые шейдеры DXVK \(profile.dxvkAsync ? "вкл" : "выкл")",
-            "Переопределения DLL: \(profile.dllOverrides.isEmpty ? "нет" : LaunchPlanner.dllOverridesString(profile.dllOverrides))",
-            // Значения переменных в отчёт не попадают: в них могут быть ключи и пароли.
-            "Переменные окружения: \(profile.environment.isEmpty ? "нет" : profile.environment.keys.sorted().joined(separator: ", "))",
+            "Kettik report",
+            "System: macOS \(system.osVersion), \(system.chip), \(system.memoryGB) GB",
+            "Game: \(profile.name)",
+            "File: \(profile.executable)",
+            "Arguments: \(profile.arguments.isEmpty ? "none" : profile.arguments.joined(separator: " "))",
+            "Bottle: \(profile.bottle)" + (bottle.map { " (\($0.runtimeID), \($0.graphics.rawValue))" } ?? " — not found"),
+            "Wine build: \(runtime.map { "\($0.kind.displayName), \($0.root.path)" } ?? "not found")",
+            "Versions: \(runtime.map { $0.versionSummary(wine: $0.wineVersion()) }.flatMap { $0.isEmpty ? nil : $0 } ?? "unknown")",
+            "Settings: HUD \(profile.metalHUD ? "on" : "off"), ESync \(profile.esync ? "on" : "off"), "
+                + "MSync \(profile.msync ? "on" : "off"), FPS limit \(profile.frameRateLimit.map(String.init) ?? "none"), "
+                + "DXVK background shaders \(profile.dxvkAsync ? "on" : "off")",
+            "DLL overrides: \(profile.dllOverrides.isEmpty ? "none" : LaunchPlanner.dllOverridesString(profile.dllOverrides))",
+            // Variable values are not included in the report: they may contain keys and passwords.
+            "Environment variables: \(profile.environment.isEmpty ? "none" : profile.environment.keys.sorted().joined(separator: ", "))",
         ]
         let found = LogDiagnostics.diagnose(log)
-        lines.append("Найденные проблемы: \(found.isEmpty ? "нет" : found.map(\.title).joined(separator: "; "))")
+        lines.append("Problems found: \(found.isEmpty ? "none" : found.map(\.title).joined(separator: "; "))")
         lines.append("")
-        lines.append("Конец лога (\(logFile?.lastPathComponent ?? "лога нет")):")
-        lines.append(log.isEmpty ? "(пусто)" : log)
+        lines.append("End of log (\(logFile?.lastPathComponent ?? "no log")):")
+        lines.append(log.isEmpty ? "(empty)" : log)
         return redact(lines.joined(separator: "\n"), home: home)
     }
 }
 
 extension BottleManager {
-    /// Отчёт о последнем запуске игры по профилю.
+    /// Report about the last launch of a game profile.
     public func report(for profile: GameProfile, logFile: URL? = nil) -> String {
         let bottle = try? bottles.load(profile.bottle)
         let runtime = bottle.flatMap { locator.runtime(id: $0.runtimeID) }
@@ -99,7 +99,7 @@ extension BottleManager {
     }
 }
 
-/// Понятное объяснение типичной проблемы, найденной в логе.
+/// A plain-language explanation of a typical problem found in a log.
 public struct Diagnosis: Equatable, Identifiable, Sendable {
     public let id: String
     public let title: String
@@ -117,50 +117,50 @@ public enum LogDiagnostics {
     static let rules: [Rule] = [
         Rule(id: "anticheat",
              patterns: ["EasyAntiCheat", "easyanticheat", "BEService", "BattlEye", "vgk.sys", "xigncode", "nProtect"],
-             title: "Игра использует античит",
-             advice: "Античиты уровня ядра (EasyAntiCheat, BattlEye, Vanguard) под Wine на Mac обычно не работают. "
-                 + "Обойти это нельзя; у некоторых игр есть режим без античита для одиночной игры."),
+             title: "The game uses anti-cheat",
+             advice: "Kernel-level anti-cheat (EasyAntiCheat, BattlEye, Vanguard) usually doesn't work under Wine on Mac. "
+                 + "It can't be bypassed; some games have an offline single-player mode without anti-cheat."),
         Rule(id: "d3d-device",
-             // Строка wined3d_adapter_create сюда не входит: она есть и в логах исправно работающего DXVK.
+             // The wined3d_adapter_create line is not included: it also appears in logs of a working DXVK.
              patterns: ["Failed to create metal view", "D3D11CreateDevice failed", "Failed to create D3D11 device",
                         "DXGI_ERROR_UNSUPPORTED", "Failed to initialize D3D"],
-             title: "Не удалось создать графическое устройство",
-             advice: "Попробуй другую бутылку: Game Porting Toolkit (D3DMetal) для DX11/DX12 "
-                 + "или Wine CrossOver с DXVK для DX10/DX11."),
+             title: "Could not create the graphics device",
+             advice: "Try another bottle: Game Porting Toolkit (D3DMetal) for DX11/DX12 "
+                 + "or Wine CrossOver with DXVK for DX10/DX11."),
         Rule(id: "hlsl",
              patterns: ["E5005", "hlsl_parser", "Failed to compile shader", "vkd3d_shader_compile"],
-             title: "Не скомпилировался шейдер",
-             advice: "Встроенный компилятор шейдеров Wine знает не все функции. Может помочь родная библиотека "
-                 + "d3dcompiler_47.dll рядом с игрой и переопределение d3dcompiler_47=n,b в профиле."),
+             title: "A shader failed to compile",
+             advice: "Wine's built-in shader compiler doesn't know every function. The native "
+                 + "d3dcompiler_47.dll next to the game and a d3dcompiler_47=n,b override in the profile may help."),
         Rule(id: "missing-dll",
              patterns: ["err:module:import_dll"],
-             title: "Игре не хватает библиотеки",
-             advice: "В логе есть строка import_dll с именем файла. Обычно это Visual C++ Redistributable, "
-                 + "DirectX или .NET — их нужно установить в ту же бутылку установщиком от Microsoft."),
+             title: "The game is missing a library",
+             advice: "The log has an import_dll line with the file name. Usually it's the Visual C++ Redistributable, "
+                 + "DirectX or .NET — install it into the same bottle with Microsoft's installer."),
         Rule(id: "dotnet",
              patterns: ["Wine Mono is not installed", "could not load wine-mono"],
-             title: "Игре нужен .NET",
-             advice: "Установи в бутылку Wine Mono или .NET Framework. Часто он нужен только лаунчеру игры, "
-                 + "а сам .exe игры запускается напрямую."),
+             title: "The game needs .NET",
+             advice: "Install Wine Mono or .NET Framework into the bottle. Often only the game's launcher needs it, "
+                 + "and the game's .exe can be started directly."),
         Rule(id: "crash",
              patterns: ["Unhandled exception", "Unhandled page fault", "wine: Unhandled"],
-             title: "Программа аварийно завершилась",
-             advice: "Смотри строки перед «Unhandled exception» в логе: там указан модуль, в котором произошёл сбой. "
-                 + "Часто помогает смена графики или сборки Wine."),
+             title: "The program crashed",
+             advice: "Look at the lines before “Unhandled exception” in the log: they name the module that crashed. "
+                 + "Switching graphics or the Wine build often helps."),
         Rule(id: "sync-mismatch",
              patterns: ["esync shared memory file", "msync shared memory file",
                         "Server is running with WINEESYNC", "Server is running with WINEMSYNC"],
-             title: "В бутылке работает Wine с другими настройками ESync или MSync",
-             advice: "Все программы одной бутылки должны использовать одинаковые ESync и MSync. "
-                 + "Закрой остальные программы этой бутылки или останови её и запусти игру снова."),
+             title: "Wine is running in this bottle with different ESync or MSync settings",
+             advice: "All programs in a bottle must use the same ESync and MSync settings. "
+                 + "Close the bottle's other programs or stop it, then launch the game again."),
         Rule(id: "esync-limit",
              patterns: ["esync: getrlimit", "ulimit -n", "Too many open files"],
-             title: "Не хватает лимита открытых файлов",
-             advice: "Выключи ESync в профиле или включи MSync (для сборок CrossOver и GPTK)."),
+             title: "The open file limit is too low",
+             advice: "Turn off ESync in the profile or turn on MSync (for CrossOver and GPTK builds)."),
     ]
 
-    /// Ищет в тексте лога известные проблемы. Правила составлены по типичным сообщениям Wine
-    /// и на логах настоящих игр пока не проверялись.
+    /// Looks for known problems in the log text. The rules are based on typical Wine messages
+    /// and haven't been checked against logs of real games yet.
     public static func diagnose(_ log: String) -> [Diagnosis] {
         rules.compactMap { rule in
             guard rule.patterns.contains(where: { log.contains($0) }) else { return nil }
@@ -169,7 +169,7 @@ public enum LogDiagnostics {
         }
     }
 
-    /// Имена библиотек из строк вида
+    /// Library names from lines like
     /// `err:module:import_dll Library MSVCP140.dll (which is needed by L"C:\\game.exe") not found`.
     public static func missingLibraryNames(_ log: String) -> [String] {
         guard let regex = try? NSRegularExpression(pattern: #"import_dll Library ([^\s()]+\.dll)"#,
@@ -180,7 +180,7 @@ public enum LogDiagnostics {
         }.filter { seen.insert($0.lowercased()).inserted }
     }
 
-    /// Откуда берётся библиотека. `nil` — неизвестная: скорее всего, файл из комплекта самой игры.
+    /// Where a library comes from. `nil` means unknown: most likely a file shipped with the game itself.
     public static func package(forLibrary name: String) -> String? {
         let dll = name.lowercased()
         func starts(_ prefixes: String...) -> Bool { prefixes.contains { dll.hasPrefix($0) } }
@@ -190,24 +190,24 @@ public enum LogDiagnostics {
         if starts("msvcp120", "msvcr120", "vcomp120", "mfc120") { return "Visual C++ Redistributable 2013" }
         if starts("msvcp110", "msvcr110", "vcomp110", "mfc110") { return "Visual C++ Redistributable 2012" }
         if starts("msvcp100", "msvcr100", "vcomp100", "mfc100") { return "Visual C++ Redistributable 2010" }
-        if starts("msvcp90", "msvcr90", "msvcp80", "msvcr80") { return "Visual C++ Redistributable 2008 или 2005" }
+        if starts("msvcp90", "msvcr90", "msvcp80", "msvcr80") { return "Visual C++ Redistributable 2008 or 2005" }
         if starts("d3dx9_", "d3dx10_", "d3dx11_", "xinput1_1", "xinput1_2", "xinput1_3", "x3daudio1_",
                   "xaudio2_0", "xaudio2_1", "xaudio2_2", "xaudio2_3", "xaudio2_4", "xaudio2_5", "xaudio2_6",
                   "xaudio2_7", "xapofx1_", "d3dcompiler_3", "d3dcompiler_40", "d3dcompiler_41",
                   "d3dcompiler_42", "d3dcompiler_43", "d3dcsx_") {
-            return "DirectX End-User Runtime (выпуск июня 2010)"
+            return "DirectX End-User Runtime (June 2010)"
         }
-        if dll == "mscoree.dll" { return ".NET (Wine Mono или .NET Framework)" }
+        if dll == "mscoree.dll" { return ".NET (Wine Mono or .NET Framework)" }
         if starts("physxloader", "physx3", "physxcore", "physxcooking") { return "NVIDIA PhysX System Software" }
         return nil
     }
 
-    /// Компонент, который Kettik умеет поставить в бутылку сам, для пакета из `package(forLibrary:)`.
+    /// The component Kettik can install into a bottle itself for a package from `package(forLibrary:)`.
     static func component(forPackage package: String) -> WindowsComponent? {
         package == "Visual C++ Redistributable 2015–2022" ? .vcrun2022 : nil
     }
 
-    /// Компоненты, которых, судя по логу, не хватает игре и которые Kettik может установить сам.
+    /// Components the game is missing according to the log and that Kettik can install itself.
     public static func neededComponents(_ log: String) -> [WindowsComponent] {
         var result: [WindowsComponent] = []
         for name in missingLibraryNames(log) {
@@ -234,18 +234,18 @@ public enum LogDiagnostics {
         let advice = groups.map { group in
             let files = group.names.joined(separator: ", ")
             guard let package = group.package else {
-                return "\(files) — не системная библиотека Windows, а файл из комплекта игры или её "
-                    + "дополнительного ПО: проверь, что игра установлена полностью."
+                return "\(files) — not a Windows system library but a file shipped with the game or its "
+                    + "extra software: check that the game is fully installed."
             }
             if let component = component(forPackage: package) {
-                return "\(files) — входит в \(package). Kettik ставит его сам: кнопка «Установить "
-                    + "\(component.displayName)» под этим сообщением или в окне «Бутылки»."
+                return "\(files) — part of \(package). Kettik installs it for you: the “Install "
+                    + "\(component.displayName)” button below this message or in the Bottles window."
             }
-            return "\(files) — входит в \(package). Скачай установщик с сайта Microsoft (или производителя) "
-                + "той же разрядности, что и игра, и запусти его в этой же бутылке: например, добавь его "
-                + "как игру и нажми «Играть»."
+            return "\(files) — part of \(package). Download the installer from Microsoft (or the vendor) "
+                + "with the same bitness as the game and run it in this bottle: for example, add it "
+                + "as a game and press Play."
         }.joined(separator: "\n")
-        return Diagnosis(id: "missing-dll", title: "Игре не хватает библиотек: \(names.joined(separator: ", "))",
+        return Diagnosis(id: "missing-dll", title: "The game is missing libraries: \(names.joined(separator: ", "))",
                          advice: advice)
     }
 }

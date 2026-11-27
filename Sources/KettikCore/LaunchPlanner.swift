@@ -1,13 +1,13 @@
 import Foundation
 
-/// Полное описание одного запуска: что выполнить, с каким окружением и куда писать лог.
+/// Full description of one launch: what to run, with which environment and where to write the log.
 public struct LaunchPlan: Equatable, Sendable {
     public var executable: URL
     public var arguments: [String]
     public var environment: [String: String]
     public var workingDirectory: URL?
     public var logFile: URL
-    /// Примечание лаунчера, которое пишется первой строкой лога (например, что настройки изменены).
+    /// Launcher note written as the first line of the log (for example, that settings were adjusted).
     public var preamble: String?
 
     public init(executable: URL, arguments: [String], environment: [String: String],
@@ -21,15 +21,15 @@ public struct LaunchPlan: Equatable, Sendable {
     }
 }
 
-/// Собирает окружение и аргументы запуска. Не трогает диск и не запускает процессы.
+/// Builds the launch environment and arguments. Does not touch the disk or start processes.
 public enum LaunchPlanner {
-    /// Переменные родительского процесса, которые передаются в Wine. Остальные отбрасываются,
-    /// чтобы запуск не зависел от того, откуда стартовал лаунчер.
+    /// Parent-process variables passed through to Wine. Everything else is dropped
+    /// so the launch does not depend on where the launcher was started from.
     public static let passthroughKeys = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR"]
 
     public static let defaultWineDebug = "fixme-all"
 
-    /// Переопределения DLL, которые требует графический бэкенд.
+    /// DLL overrides required by the graphics backend.
     public static func graphicsOverrides(_ graphics: GraphicsBackend) -> [String: String] {
         switch graphics {
         case .dxvk: return ["d3d11": "n,b", "d3d10core": "n,b"]
@@ -37,7 +37,7 @@ public enum LaunchPlanner {
         }
     }
 
-    /// Превращает словарь в значение `WINEDLLOVERRIDES`, например `d3d10core=n,b;d3d11=n,b`.
+    /// Turns a dictionary into a `WINEDLLOVERRIDES` value, e.g. `d3d10core=n,b;d3d11=n,b`.
     public static func dllOverridesString(_ overrides: [String: String]) -> String {
         overrides.keys.sorted().map { "\($0)=\(overrides[$0]!)" }.joined(separator: ";")
     }
@@ -64,7 +64,7 @@ public enum LaunchPlanner {
             if bottle.graphics == .dxvk {
                 if let limit = profile.frameRateLimit, limit > 0 { env["DXVK_FRAME_RATE"] = String(limit) }
                 if profile.dxvkAsync { env["DXVK_ASYNC"] = "1" }
-                // Без этих путей DXVK пишет кеш шейдеров и свои логи в папку игры.
+                // Without these paths DXVK writes its shader cache and logs into the game folder.
                 env["DXVK_STATE_CACHE_PATH"] = windowsPath(paths.shaderCache(profile.id))
                 env["DXVK_LOG_PATH"] = windowsPath(paths.logs(bottle.name))
             }
@@ -77,7 +77,7 @@ public enum LaunchPlanner {
         return env
     }
 
-    /// Путь macOS так, как его видит Windows-программа под Wine: диск Z: — корень файловой системы Mac.
+    /// A macOS path as a Windows program under Wine sees it: drive Z: is the root of the Mac file system.
     public static func windowsPath(_ url: URL) -> String {
         "Z:" + url.path.replacingOccurrences(of: "/", with: "\\")
     }
@@ -89,15 +89,15 @@ public enum LaunchPlanner {
         return paths.logs(bottle).appendingPathComponent("\(prefix)-\(f.string(from: now)).log")
     }
 
-    /// Рабочий каталог: заданный явно, иначе каталог .exe, если это существующий путь macOS.
-    /// Многие игры ищут свои файлы относительно текущего каталога.
+    /// Working directory: the explicit one, otherwise the .exe's directory if it is an existing macOS path.
+    /// Many games look for their files relative to the current directory.
     static func workingDirectory(executable: String, explicit: String?) -> URL? {
         if let explicit, !explicit.isEmpty { return URL(fileURLWithPath: explicit) }
         guard executable.hasPrefix("/"), FileManager.default.fileExists(atPath: executable) else { return nil }
         return URL(fileURLWithPath: executable).deletingLastPathComponent()
     }
 
-    /// План запуска игры по профилю.
+    /// Launch plan for a game profile.
     public static func plan(
         profile: GameProfile, bottle: Bottle, runtime: Runtime, paths: AppPaths,
         base: [String: String] = ProcessInfo.processInfo.environment, now: Date = Date()
@@ -110,7 +110,7 @@ public enum LaunchPlanner {
             logFile: logFile(paths: paths, bottle: bottle.name, prefix: "run", now: now))
     }
 
-    /// План запуска произвольной команды в бутылке без профиля (например, `wineboot` или `cmd`).
+    /// Launch plan for an arbitrary command in a bottle without a profile (e.g. `wineboot` or `cmd`).
     public static func plan(
         command: [String], bottle: Bottle, runtime: Runtime, paths: AppPaths,
         extraOverrides: [String: String] = [:], logPrefix: String = "exec",

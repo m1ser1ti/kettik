@@ -1,6 +1,6 @@
 import Foundation
 
-/// Бутылка — отдельное Windows-окружение (Wine prefix) под одну или несколько игр.
+/// A bottle is a separate Windows environment (Wine prefix) for one or more games.
 public struct Bottle: Codable, Equatable, Identifiable, Sendable {
     public var name: String
     public var runtimeID: String
@@ -17,28 +17,28 @@ public struct Bottle: Codable, Equatable, Identifiable, Sendable {
     public var id: String { name }
 }
 
-/// Настройки запуска одной игры.
+/// Launch settings for one game.
 public struct GameProfile: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
-    /// Имя бутылки, в которой запускается игра.
+    /// Name of the bottle the game runs in.
     public var bottle: String
-    /// Путь к .exe: путь macOS или Windows-путь внутри бутылки (`C:\...`).
+    /// Path to the .exe: a macOS path or a Windows path inside the bottle (`C:\...`).
     public var executable: String
     public var arguments: [String]
     public var workingDirectory: String?
-    /// Счётчик FPS и нагрузки от Apple (MTL_HUD_ENABLED).
+    /// Apple's FPS and load counter (MTL_HUD_ENABLED).
     public var metalHUD: Bool
     public var esync: Bool
     public var msync: Bool
-    /// Ограничение FPS. Работает только с DXVK.
+    /// FPS limit. Works with DXVK only.
     public var frameRateLimit: Int?
-    /// Компилировать шейдеры DXVK в фоне (DXVK_ASYNC): меньше рывков, когда в кадре появляется новое,
-    /// зато новый объект может на долю секунды не нарисоваться. Работает только с DXVK.
+    /// Compile DXVK shaders in the background (DXVK_ASYNC): less stutter when something new appears on screen,
+    /// but a new object may be missing for a split second. Works with DXVK only.
     public var dxvkAsync: Bool
-    /// Переопределения DLL, например `["d3dcompiler_47": "n,b"]`.
+    /// DLL overrides, e.g. `["d3dcompiler_47": "n,b"]`.
     public var dllOverrides: [String: String]
-    /// Дополнительные переменные окружения; перекрывают вычисленные.
+    /// Extra environment variables; they override computed ones.
     public var environment: [String: String]
     public var wineDebug: String?
 
@@ -65,8 +65,8 @@ public struct GameProfile: Codable, Equatable, Identifiable, Sendable {
         self.wineDebug = wineDebug
     }
 
-    // Необязательные поля читаются с запасными значениями, чтобы старые файлы профилей
-    // открывались после добавления новых настроек.
+    // Optional fields are decoded with fallbacks so that old profile files
+    // still open after new settings are added.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
@@ -101,20 +101,20 @@ public enum KettikError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidName(let n):
-            return "Недопустимое имя «\(n)»: разрешены латинские буквы, цифры, дефис и подчёркивание"
-        case .bottleExists(let n): return "Бутылка «\(n)» уже существует"
-        case .bottleNotFound(let n): return "Бутылка «\(n)» не найдена"
-        case .runtimeNotFound(let r): return "Сборка Wine «\(r)» не найдена"
+            return "Invalid name “\(n)”: only Latin letters, digits, hyphens and underscores are allowed"
+        case .bottleExists(let n): return "Bottle “\(n)” already exists"
+        case .bottleNotFound(let n): return "Bottle “\(n)” not found"
+        case .runtimeNotFound(let r): return "Wine build “\(r)” not found"
         case .unsupportedGraphics(let r, let g):
-            return "Сборка «\(r)» не поддерживает графику \(g.rawValue)"
-        case .dxvkNotFound: return "DXVK не найден в каталоге инструментов"
-        case .profileNotFound(let p): return "Профиль «\(p)» не найден"
+            return "Build “\(r)” does not support \(g.rawValue) graphics"
+        case .dxvkNotFound: return "DXVK not found in the tools directory"
+        case .profileNotFound(let p): return "Profile “\(p)” not found"
         case .initFailed(let code, let log):
-            return "Не удалось создать бутылку (код \(code)), лог: \(log)"
+            return "Could not create the bottle (code \(code)), log: \(log)"
         case .initTimedOut(let log):
-            return "Создание бутылки не завершилось за отведённое время, Wine остановлен. Лог: \(log)"
+            return "Bottle creation did not finish in time, Wine was stopped. Log: \(log)"
         case .runtimePathTooLong(let path, let limit):
-            return "Путь к сборке Wine длиннее \(limit) символов, Wine с таким не работает: \(path)"
+            return "The Wine build path is longer than \(limit) characters, which Wine cannot handle: \(path)"
         }
     }
 }

@@ -1,20 +1,20 @@
 import Foundation
 
-/// Один прогон бенчмарка `bench_test.exe` (исходник: `tests/bench_test.c`).
+/// One run of the `bench_test.exe` benchmark (source: `tests/bench_test.c`).
 public struct BenchRun: Equatable, Sendable {
-    /// Все строки `BENCH имя=значение`.
+    /// All `BENCH name=value` lines.
     public let values: [String: String]
 
     public func number(_ key: String) -> Double? { values[key].flatMap(Double.init) }
 
-    /// FPS по пятисекундным окнам: по этому ряду видно, проседает ли скорость со временем.
+    /// FPS per five-second window: shows whether speed drops over time.
     public var windowFPS: [Double] {
         (values["window_fps"] ?? "").split(separator: ",").compactMap { Double($0) }
     }
 }
 
 public enum BenchmarkParser {
-    /// Разбирает вывод бенчмарка. `nil`, если он не дошёл до `RESULT PASS`.
+    /// Parses benchmark output. `nil` if it didn't reach `RESULT PASS`.
     public static func parse(_ output: String) -> BenchRun? {
         var values: [String: String] = [:]
         var passed = false
@@ -29,7 +29,7 @@ public enum BenchmarkParser {
     }
 }
 
-/// Сводка одного показателя по нескольким прогонам.
+/// Summary of one metric across several runs.
 public struct BenchStat: Equatable, Sendable {
     public let mean: Double
     public let min: Double
@@ -42,31 +42,31 @@ public struct BenchStat: Equatable, Sendable {
         max = high
     }
 
-    /// Разброс между лучшим и худшим прогоном в процентах от среднего.
-    /// Если он больше нескольких процентов, сравнивать конфигурации по этим замерам нельзя.
+    /// Spread between the best and worst run as a percentage of the mean.
+    /// If it is more than a few percent, configurations cannot be compared on these measurements.
     public var spreadPercent: Double { mean == 0 ? 0 : (max - min) / abs(mean) * 100 }
 }
 
-/// Нагрузка на систему за время одного прогона.
+/// System load during one run.
 public struct SystemUsage: Equatable, Sendable {
     public var samples = 0
-    /// Сколько ядер процессора в среднем занимали процессы Wine (1.0 — одно ядро целиком).
+    /// How many CPU cores the Wine processes used on average (1.0 is one full core).
     public var cpuCores: Double = 0
-    /// Наибольшая суммарная память процессов Wine, МБ.
+    /// Peak combined memory of the Wine processes, MB.
     public var memoryPeakMB: Double = 0
-    /// Загрузка видеоядра по данным системы, проценты. `nil`, если система её не сообщает.
+    /// GPU utilization as reported by the system, percent. `nil` if the system doesn't report it.
     public var gpuAveragePercent: Double?
     public var gpuPeakPercent: Double?
-    /// Худшее тепловое состояние: nominal, fair, serious, critical.
+    /// Worst thermal state: nominal, fair, serious, critical.
     public var thermalWorst = "nominal"
-    /// Худший уровень нехватки памяти: 1 — норма, 2 — предупреждение, 4 — критично.
+    /// Worst memory pressure level: 1 is normal, 2 is warning, 4 is critical.
     public var memoryPressureWorst: Int?
 
     public init() {}
 }
 
-/// Раз в секунду снимает нагрузку процессов Wine и состояние системы, пока идёт прогон.
-/// Всё берётся из штатных средств без прав администратора: `ps`, `ioreg`, `sysctl`, `ProcessInfo`.
+/// Samples the load of Wine processes and the system state once a second while a run is in progress.
+/// Everything comes from standard tools without admin rights: `ps`, `ioreg`, `sysctl`, `ProcessInfo`.
 public final class SystemSampler: @unchecked Sendable {
     private let processPathPrefixes: [String]
     private let interval: TimeInterval
@@ -82,9 +82,9 @@ public final class SystemSampler: @unchecked Sendable {
     private var gpuCount = 0
     private var startedAt = Date()
 
-    /// - Parameter processPathPrefixes: с чего начинаются имена нужных процессов. В Wine 7 и 8 процесс
-    ///   виден как загрузчик из каталога сборки, в Wine 11 — как путь к самой программе или как
-    ///   Windows-путь (`C:\windows\…`), поэтому передаются все три варианта.
+    /// - Parameter processPathPrefixes: how the names of relevant processes start. In Wine 7 and 8 the process
+    ///   shows up as the loader from the build directory, in Wine 11 as the path to the program itself or as a
+    ///   Windows path (`C:\windows\…`), so all three variants are passed.
     public init(processPathPrefixes: [String], interval: TimeInterval = 1.0) {
         self.processPathPrefixes = processPathPrefixes
         self.interval = interval
@@ -104,7 +104,7 @@ public final class SystemSampler: @unchecked Sendable {
         thread.start()
     }
 
-    /// Останавливает замер и возвращает сводку.
+    /// Stops sampling and returns the summary.
     public func stop() -> SystemUsage {
         lock.lock()
         stopped = true
@@ -151,7 +151,7 @@ public final class SystemSampler: @unchecked Sendable {
         if let pressure { usage.memoryPressureWorst = max(usage.memoryPressureWorst ?? 0, pressure) }
     }
 
-    // MARK: Разбор вывода системных утилит
+    // MARK: Parsing system tool output
 
     public struct ProcessSample: Equatable, Sendable {
         public let pid: Int
@@ -159,7 +159,7 @@ public final class SystemSampler: @unchecked Sendable {
         public let memoryMB: Double
     }
 
-    /// Строки `ps -axo pid=,time=,rss=,comm=`; остаются процессы, чьё имя начинается с одного из `pathPrefixes`.
+    /// `ps -axo pid=,time=,rss=,comm=` lines; keeps processes whose name starts with one of `pathPrefixes`.
     public static func parseProcesses(_ output: String, pathPrefixes: [String]) -> [ProcessSample] {
         output.split(whereSeparator: \.isNewline).compactMap { line in
             let fields = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true)
@@ -172,7 +172,7 @@ public final class SystemSampler: @unchecked Sendable {
         }
     }
 
-    /// Время процессора в формате `ps`: `0:01.23`, `12:34.56`, `1:02:03.45` или `2-01:02:03`.
+    /// CPU time in `ps` format: `0:01.23`, `12:34.56`, `1:02:03.45` or `2-01:02:03`.
     public static func parseCPUTime(_ text: String) -> Double? {
         var days = 0.0
         var rest = Substring(text)
@@ -189,7 +189,7 @@ public final class SystemSampler: @unchecked Sendable {
         return days * 86400 + seconds
     }
 
-    /// Загрузка видеоядра из `ioreg … -c AGXAccelerator`: поле `"Device Utilization %"`.
+    /// GPU utilization from `ioreg … -c AGXAccelerator`: the `"Device Utilization %"` field.
     public static func parseGPU(_ output: String) -> Double? {
         guard let range = output.range(of: "\"Device Utilization %\"=") else { return nil }
         let digits = output[range.upperBound...].prefix { $0.isNumber }
@@ -224,27 +224,27 @@ public final class SystemSampler: @unchecked Sendable {
     }
 }
 
-/// Итог серии прогонов одной конфигурации.
+/// Result of a series of runs of one configuration.
 public struct BenchSummary: Equatable, Sendable {
     public let runs: [BenchRun]
     public let usage: [SystemUsage]
-    /// Сколько прогонов не дошли до конца.
+    /// How many runs didn't finish.
     public let failedRuns: Int
 
     public func stat(_ key: String) -> BenchStat? { BenchStat(runs.compactMap { $0.number(key) }) }
 
-    /// Худшее тепловое состояние за всю серию.
+    /// Worst thermal state across the whole series.
     public var thermalWorst: String {
         usage.map(\.thermalWorst).max { SystemSampler.thermalRank($0) < SystemSampler.thermalRank($1) } ?? "nominal"
     }
 }
 
 public extension BottleManager {
-    /// Запускает бенчмарк несколько раз с настройками профиля и собирает статистику.
+    /// Runs the benchmark several times with the profile's settings and collects statistics.
     /// - Parameters:
-    ///   - profile: профиль, у которого `executable` — путь к `bench_test.exe`, а `arguments` — его параметры.
-    ///     На диск профиль не сохраняется.
-    ///   - cooldown: пауза между прогонами, чтобы нагрев одного не влиял на следующий.
+    ///   - profile: a profile whose `executable` is the path to `bench_test.exe` and `arguments` are its parameters.
+    ///     The profile is not saved to disk.
+    ///   - cooldown: pause between runs so the heat of one doesn't affect the next.
     func bench(profile: GameProfile, runs: Int = 3, timeout: TimeInterval = 600,
                cooldown: TimeInterval = 5, onRun: ((Int, BenchRun?) -> Void)? = nil) throws -> BenchSummary {
         let prepared = try prepare(profile: profile)
