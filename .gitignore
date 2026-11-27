@@ -8,3 +8,8 @@ downloads/
 # Кэши шейдеров и служебные файлы
 *.dxvk-cache
 .DS_Store
+
+# Внутренние заметки: только на этом Mac
+notes/
+/PLAN*.md
+/ENGINEERING-LOG.md

@@ -1,0 +1,28 @@
+Kettik
+Copyright (c) 2026 Aldiyar Temirbek. All rights reserved.
+
+The source code, scripts, icons, documentation and other materials in this
+repository (the "Software") are the property of the copyright holder.
+
+PERMITTED
+  - Downloading, building and running the Software for personal,
+    non-commercial use.
+  - Reading the source code for personal study.
+
+NOT PERMITTED without prior written permission of the copyright holder
+  - Copying, modifying, merging, publishing or distributing the Software or any
+    part of its source code, in original or modified form.
+  - Using the Software or any part of its source code in other projects,
+    products or services, including commercial ones.
+  - Selling, sublicensing or renting the Software.
+  - Removing or altering this notice or any copyright notices.
+
+THIRD-PARTY COMPONENTS
+  The Software does not include or distribute Wine, DXVK, MoltenVK, D3DMetal,
+  Apple Game Porting Toolkit or Microsoft Visual C++ Redistributable. These
+  components are governed by their own licenses and are obtained separately
+  by the user.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES
+OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.

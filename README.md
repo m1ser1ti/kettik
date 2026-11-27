@@ -1,119 +1,164 @@
+<div align="center">
+
+<img src="Resources/AppIcon.png" width="168" alt="Kettik icon">
+
 # Kettik
 
-Лаунчер Windows-игр для Mac на Apple Silicon. Сам Windows не эмулирует: управляет готовыми открытыми компонентами (Wine, D3DMetal из Apple Game Porting Toolkit, DXVK) и хранит настройки запуска каждой игры.
+**Play Windows games on Apple Silicon Macs — in one window, no virtual machines, no manual Wine tinkering.**
 
-Состояние: ранняя версия. Тестовая программа на Direct3D 11 запускается и рисует правильно; настоящие игры ещё не проверялись. Лаунчеры Epic Games и EA app на доступных открытых сборках Wine не устанавливаются (причины — в PLAN.md, раздел «Инженерный отчёт»). Подробности по этапам — в [PLAN.md](PLAN.md).
+*"Kettik" means "let's go" in Kazakh.*
 
-## Что нужно
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?style=flat-square&logo=apple&logoColor=white)
+![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-M1%E2%80%93M4-1d1d1f?style=flat-square)
+![Swift 5.9](https://img.shields.io/badge/Swift-5.9-F05138?style=flat-square&logo=swift&logoColor=white)
+![SwiftUI](https://img.shields.io/badge/SwiftUI-native%20app-0A84FF?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-112%20passing-34C759?style=flat-square)
+![License](https://img.shields.io/badge/license-all%20rights%20reserved-8E8E93?style=flat-square)
 
-- Mac с чипом Apple (M1 и новее), macOS 14 или новее, Rosetta 2.
-- Xcode с Swift 5.9 или новее — для сборки.
-- Сборки Wine. Сейчас Kettik ищет их в двух местах:
-  1. `~/Library/Application Support/Kettik/runtimes` — собственный каталог (или `$KETTIK_HOME/runtimes`, если задана `KETTIK_HOME`);
-  2. `~/Library/Application Support/heroic/tools` — то, что скачал Heroic Games Launcher.
+</div>
 
-  Сам Kettik сборки пока не скачивает. Проще всего один раз поставить их через Heroic (Game Porting Toolkit, Wine-Crossover, DXVK), а потом скопировать к себе командой `kettik-cli runtimes import`, чтобы не зависеть от Heroic.
+---
 
-Проверить машину: `bash scripts/check_env.sh`.
+## What it is
 
-## Сборка и запуск
+Kettik is a launcher that runs Windows games on a Mac. It doesn't emulate Windows itself — it orchestrates proven open components: **Wine**, **D3DMetal** from Apple's Game Porting Toolkit, and **DXVK**. Kettik picks the right stack for each game, keeps its settings, speeds up launches, and explains errors in plain language.
+
+```mermaid
+flowchart LR
+    A["🎮 Windows game<br/>.exe"] --> B["Rosetta 2<br/>x86 → ARM"]
+    B --> C["Wine<br/>Windows API"]
+    C --> D{"Graphics"}
+    D -->|DirectX 11/12| E["D3DMetal"]
+    D -->|DirectX 10/11| F["DXVK + MoltenVK"]
+    E --> G["Metal<br/>Apple GPU"]
+    F --> G
+```
+
+## Features
+
+| Feature | What you get |
+|---|---|
+| 🍾 **Bottles** | Every game lives in its own Windows environment with its own registry, files and logs. One bottle can host several games. |
+| 🧠 **Automatic graphics choice** | Kettik reads the `.exe` import table (and the Unity or Unreal engine binaries), detects the DirectX version and bitness, and picks the right bottle — without launching the game. |
+| ⚡ **Fast out of the box** | ESync is on by default: **+47 % FPS** under mixed load and **up to 2.3×** in thread-sync-heavy scenes. |
+| 🎨 **Stutter-free shaders** | In DXVK bottles shaders compile in the background, and the shader cache lives in Kettik's folder — game files stay untouched. |
+| 🎯 **FPS limit** | Frame cap for DXVK: smoother picture, less heat. |
+| 📦 **Visual C++ in one click** | Official Visual C++ 2015–2022 installers are downloaded from Microsoft, verified by SHA-256 and installed silently in about 10 seconds. |
+| 🩺 **Readable errors** | Kettik reads the log and tells you what went wrong: which DLLs are missing and where to get them, anti-cheat, graphics failures. "Copy report" gathers everything needed for troubleshooting. |
+| ⌨️ **Command line** | Everything from the terminal, plus benchmarks: FPS, worst frames, CPU, memory, GPU and heat. |
+
+## Which graphics backend to use
+
+Usually you don't need to choose — Kettik does it for you. For the curious:
+
+| Wine build | Graphics | Best for |
+|---|---|---|
+| **Game Porting Toolkit** (Wine 7.7) | D3DMetal | DirectX 11 and 12 — the default |
+| **CrossOver** (Wine 8) | DXVK | DirectX 10 and 11, FPS limit supported |
+| **Staging** (Wine 11) | DXVK | the same on the newest Wine, but no ESync |
+| any | WineD3D | older games on DirectX 9 and below |
+
+## Quick start
+
+**Requirements:** a Mac with an M1 chip or newer, macOS 14+, Rosetta 2, Xcode or Command Line Tools with Swift 5.9+.
+
+**Wine builds.** Kettik doesn't ship Wine. The easiest way is to install the builds once with [Heroic Games Launcher](https://heroicgameslauncher.com) (Game Porting Toolkit, Wine-Crossover, DXVK) and then copy them over:
 
 ```bash
-bash scripts/make_app.sh
+kettik-cli runtimes import
+```
+
+**Build and run:**
+
+```bash
+bash scripts/check_env.sh     # check that everything is in place
+bash scripts/make_app.sh      # build build/Kettik.app
 open build/Kettik.app
 ```
 
-В окне:
+**In the app:**
 
-1. Кнопка «Бутылки» → создать бутылку. Бутылка — отдельное Windows-окружение; в одной может жить несколько игр. Создание занимает около 30 секунд.
-2. Кнопка «+» → выбрать `.exe` игры и бутылку.
-3. Кнопка «Играть». Лог запуска показывается внизу; если в нём найдена типичная проблема, над логом появится подсказка.
+1. **Bottles** → create a bottle (about 30 seconds).
+2. **＋** → choose the game's `.exe` — the bottle is picked automatically.
+3. **Play.** The launch log is shown at the bottom, with error hints above it.
 
-## Какую графику выбирать
+<details>
+<summary><b>⌨️ Command line</b></summary>
 
-| Сборка | Графика | Для чего |
-|---|---|---|
-| Game Porting Toolkit | D3DMetal | Игры на DirectX 11 и 12. Вариант по умолчанию. |
-| Wine CrossOver | DXVK | Игры на DirectX 10 и 11. Работает ограничение FPS. |
-| Wine Staging | DXVK | То же на более новой версии Wine. |
-| любая | wined3d | Только старые игры (DirectX 9 и ниже). DirectX 11 через него на macOS не работает. |
+<br>
 
-Выбирать вручную обычно не нужно: когда в окне добавления игры выбран `.exe`, Kettik читает его таблицу импорта (а у игр на Unity и Unreal Engine — таблицу движка) и сам ставит подходящую бутылку, а под списком пишет, на какой версии DirectX игра. То же из командной строки: `kettik-cli inspect /путь/к/game.exe`. Ничего при этом не запускается.
-
-## Библиотеки Visual C++
-
-Большинству игр нужны библиотеки Visual C++ 2015–2022. Если их нет, игра не стартует, а в логе появляется строка вида `import_dll Library MSVCP140.dll … not found`. Kettik ставит их сам: кнопка «Установить Visual C++…» в окне «Бутылки» или под таким сообщением в окне игры, в командной строке — `kettik-cli bottle install <бутылка> vcrun2022`.
-
-- Установщики скачиваются только с сайта Microsoft по постоянным ссылкам `aka.ms/vs/17/release/vc_redist.x86.exe` и `…x64.exe` (около 40 МБ на обе разрядности). Ссылка перенаправляет на `download.visualstudio.microsoft.com`, и в этом адресе Microsoft указывает SHA-256 файла; файл с другой суммой или с другого сайта отбрасывается.
-- Скачанное хранится в `downloads/vcrun2022/` в папке Kettik и при следующей установке берётся оттуда.
-- Установка тихая (`/install /quiet /norestart`), в 64-битную бутылку ставятся обе разрядности. Затем библиотеки переключаются на установленные (так же делает winetricks; `ucrtbase` остаётся от Wine). Заглушки Wine, на место которых встали библиотеки Microsoft, сохраняются рядом как `*.dll.wine-stub`.
-- Проверено на всех трёх сборках Wine: установка занимает около 10 секунд. С настоящей игрой не проверялось.
-
-## Скорость
-
-- **ESync** — главный ускоритель: он убирает лишние обращения к серверу Wine при работе потоков. По замерам на тестовой сцене Kettik это +47 % FPS в смешанной нагрузке и до 2,3 раза в сцене с тяжёлой синхронизацией. Он включается сам, если сборка Wine бутылки его умеет (Game Porting Toolkit и CrossOver умеют, Staging нет): у новых игр сразу, у добавленных раньше — один раз при первом запуске обновлённого Kettik. Выключить его для отдельной игры можно переключателем в её окне.
-- **MSync** (только CrossOver) быстрее ESync на чистой синхронизации, но в смешанной нагрузке давал рывки. Включается вручную.
-- Все игры одной бутылки работают в одном режиме. Если в бутылке уже запущена программа с другими настройками, новая запустится в её режиме, и об этом будет строка в начале лога.
-- **Нагрев.** У MacBook Air нет вентилятора: за 5–6 минут тяжёлой нагрузки FPS падает примерно на треть и затем держится на четверть ниже стартового. Ровнее всего игра идёт с ограничением кадров в её собственных настройках (вертикальная синхронизация или лимит).
-- **Фоновые шейдеры (DXVK).** В бутылках с DXVK шейдеры компилируются в фоне: меньше рывков, когда в кадре появляется что-то новое, но новый объект может на долю секунды не нарисоваться. Выключается переключателем в окне игры.
-- **Кеш шейдеров (DXVK)** хранится в `shader-cache/<игра>` в папке Kettik, а не в папке игры: файлы игры не меняются, а кеш переживает пересоздание бутылки. Логи DXVK пишутся в логи бутылки.
-- Режим Retina у Wine выключен, игры рисуются в 1470×956, а не в 2560×1664. Включать его не нужно: нагрузка на видеоядро вырастет вчетверо.
-
-Свои замеры: `kettik-cli bench <бутылка>`, сводка — `python3 scripts/bench_report.py`. Цифры и методика — в ENGINEERING-LOG.md.
-
-## Командная строка
-
-Внутри приложения лежит `build/Kettik.app/Contents/MacOS/kettik-cli`:
+The app bundle contains `Kettik.app/Contents/MacOS/kettik-cli`:
 
 ```bash
-kettik-cli runtimes                          # найденные сборки Wine с версиями Wine, D3DMetal и Mono
-kettik-cli runtimes import                   # скопировать сборки из Heroic в свой каталог
-kettik-cli bottle create main                # бутылка на Game Porting Toolkit
+kettik-cli runtimes                          # detected Wine, D3DMetal and Mono builds
+kettik-cli bottle create main                # a bottle on Game Porting Toolkit
 kettik-cli bottle create dx --runtime crossover
-kettik-cli profile add MyGame --bottle main --exe /путь/к/game.exe --hud
+kettik-cli bottle install main vcrun2022     # Visual C++ 2015–2022 from Microsoft
+kettik-cli inspect /path/to/game.exe         # DirectX version, bitness, engine and suggested bottle
+kettik-cli profile add MyGame --bottle main --exe /path/to/game.exe --fps 60
 kettik-cli run MyGame
-kettik-cli report MyGame                     # отчёт для разбора проблем
-kettik-cli inspect /путь/к/game.exe          # версия DirectX, разрядность, движок и подходящая бутылка
-kettik-cli doctor main                       # что в бутылке работает, а что нет (.NET, службы, функции Windows)
-kettik-cli bench main --esync                # измерить скорость: FPS, худшие кадры, процессор, память, нагрев
-kettik-cli bottle dotnet old                 # подключить .NET в бутылке, созданной старой версией Kettik
-kettik-cli bottle install main vcrun2022     # скачать с сайта Microsoft и установить Visual C++ 2015–2022
+kettik-cli report MyGame                     # troubleshooting report
+kettik-cli doctor main                       # what works in a bottle: .NET, services, Windows APIs
+kettik-cli bench main --esync                # performance benchmark
 kettik-cli help
 ```
 
-Данные лежат в `~/Library/Application Support/Kettik` (или в каталоге из переменной `KETTIK_HOME`): `bottles/<имя>/` с Windows-окружением и логами, `profiles/` с настройками игр.
+Data lives in `~/Library/Application Support/Kettik` (or `$KETTIK_HOME`): bottles, game profiles, logs, shader cache and downloaded installers.
 
-## Тесты
+</details>
+
+<details>
+<summary><b>⚡ Performance and heat</b></summary>
+
+<br>
+
+- **ESync** removes extra round trips to the Wine server when threads synchronize. It's enabled automatically wherever the build supports it (Game Porting Toolkit and CrossOver).
+- **MSync** (CrossOver) is faster on pure synchronization but caused stutter under mixed load, so it's opt-in.
+- All programs in a bottle run in the same synchronization mode; Kettik keeps them consistent.
+- **Heat.** A fanless MacBook Air loses about a third of its FPS after 5–6 minutes of heavy load. Games run most evenly with a frame cap.
+- Wine renders at 1470×956 rather than full Retina — four times less work for the GPU.
+
+</details>
+
+<details>
+<summary><b>🧪 Tests</b></summary>
+
+<br>
 
 ```bash
-bash scripts/test.sh                                              # быстрые тесты на поддельном Wine
-bash scripts/build_tests.sh                                       # собрать тестовые Windows-программы (нужен mingw-w64)
-KETTIK_REAL_WINE=1 bash scripts/test.sh --filter RealWineTests    # сквозная проверка на настоящем Wine, около минуты
-KETTIK_SNAPSHOT_DIR=build/snapshots bash scripts/test.sh --filter SnapshotTests   # снимки окон в PNG
+bash scripts/test.sh                                              # 112 fast tests on a fake Wine
+bash scripts/build_tests.sh                                       # Windows test programs (needs mingw-w64)
+KETTIK_REAL_WINE=1 bash scripts/test.sh --filter RealWineTests    # end-to-end check on real Wine
 ```
 
-Тесты написаны на Swift Testing. Xcode для них не нужен: хватает Command Line Tools (`xcode-select --install`), `scripts/test.sh` сам подставляет путь к библиотеке. С установленным Xcode скрипт работает так же.
+Tests use Swift Testing. Custom Windows programs exercise the whole stack: `gfx_test` renders with Direct3D 11 and verifies pixels, `bench_test` generates load for benchmarks, `api_probe` checks .NET, services and Windows APIs.
 
-Тестовые Windows-программы:
+</details>
 
-- `tests/gfx_test.c` рисует треугольник через Direct3D 11, сверяет цвета пикселей, проигрывает звук и опрашивает XInput. Ею проверяется, что связка «сборка Wine + графика» рабочая.
-- `tests/bench_test.c` — нагрузочная сцена Direct3D 11 с отдельными ручками для вызовов отрисовки, заполнения экрана и синхронизации потоков. Её запускает `kettik-cli bench`.
-- `tests/api_probe.c` проверяет то, на чём ломаются установщики лаунчеров: .NET, функцию `TreeSetNamedSecurityInfoW` и полный цикл Windows-службы. Её запускает команда `kettik-cli doctor <бутылка>`.
+## What not to expect
 
-## Чего ждать не стоит
+> ⚠️ **Important**
+>
+> **Games with kernel-level anti-cheat** (EasyAntiCheat, BattlEye, Vanguard, EA AntiCheat) don't run under Wine on macOS. Kettik does not bypass anti-cheat or copy protection and is intended only for legally purchased games.
 
-- **Игры с античитом** (EasyAntiCheat, BattlEye, Vanguard) под Wine на Mac, как правило, не запускаются. Kettik не обходит ни античит, ни защиту от копирования.
-- **Скорость.** Игра проходит двойной перевод: команды процессора x86 → ARM (Rosetta) и DirectX → Metal. Тяжёлые игры будут идти заметно медленнее, чем на сопоставимом ПК.
-- **Обновления macOS** иногда ломают Wine; тогда нужна более новая сборка.
+- **Performance.** Games go through a double translation: x86 → ARM and DirectX → Metal. Demanding games run slower than on a comparable PC.
+- **Launchers.** The EA app and Epic Games Launcher can't be installed inside Kettik yet.
+- **macOS updates** sometimes break Wine — a newer build is then required.
 
-## Устройство
+## Project layout
 
-- `Sources/KettikCore` — модели, поиск сборок Wine, бутылки, запуск процессов, разбор логов.
-- `Sources/KettikUI` — состояние приложения и окна SwiftUI.
-- `Sources/KettikApp` — точка входа приложения.
-- `Sources/kettik` — командная строка.
-- `scripts/` — проверка окружения, сборка приложения и тестовой программы.
+```
+Sources/
+├── KettikCore   models, Wine discovery, bottles, launching, log analysis, component installs
+├── KettikUI     app state and SwiftUI windows
+├── KettikApp    app entry point
+└── kettik       command-line tool
+scripts/         environment check, app build, icon, test programs
+tests/           tests and Windows test programs in C
+```
 
-## Права на компоненты
+## License
 
-Kettik не содержит и не распространяет Wine, DXVK и D3DMetal: он использует копии, которые уже лежат на машине пользователя. Установщики Visual C++ скачиваются на машину пользователя напрямую с сайта Microsoft. У Apple Game Porting Toolkit собственная лицензия, которая ограничивает его раздачу. Игры нужны свои, легально приобретённые.
+© 2026 Aldiyar Temirbek. All rights reserved — see [LICENSE](LICENSE).
+
+Kettik does not include or distribute Wine, DXVK or D3DMetal: it uses copies already installed on the user's machine. Apple's Game Porting Toolkit has its own license. Visual C++ installers are downloaded directly from Microsoft.

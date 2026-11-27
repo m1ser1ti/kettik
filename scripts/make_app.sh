@@ -29,7 +29,8 @@ for tool in api_probe.exe bench_test.exe; do
   fi
 done
 
-# Значок рисует scripts/make_icon.swift; готовый файл хранится в Resources/.
+# Значок собирает scripts/import_icon.swift из картинки Resources/AppIcon-source.jpg
+# (прежний рисованный вариант — scripts/make_icon.swift); готовый файл хранится в Resources/.
 if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
   cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 else
@@ -60,6 +61,8 @@ PLIST
 
 # Локальная подпись без сертификата: приложение запускается на этом Mac.
 # Для раздачи другим людям нужна подпись Developer ID и нотаризация.
+# Служебные атрибуты Finder (например, com.apple.FinderInfo) подпись не допускает.
+xattr -cr "$APP"
 codesign --force --sign - "$APP" >/dev/null 2>&1 || echo "Предупреждение: подписать не удалось" >&2
 
 echo "Готово: $APP"
